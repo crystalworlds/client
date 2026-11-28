@@ -29,6 +29,7 @@ const BUCKET = {
   gg: 'pub-c90c2ee899204c70bcdaeffa982701d1.r2.dev',
   n64: 'pub-23c58ff5a24a43e4836caabcca01f421.r2.dev',   // n64-cheats (22 Nov 2026; empty until N64 cheats are made)
   snes: 'pub-07a483f73a26407ab3ac305a9973548f.r2.dev',  // snes-cheats (23 Nov 2026; empty until SNES cheats are made)
+  n64dd: 'pub-02675bf3b19845beaba3a15ba078acc6.r2.dev', // 64dd-cheats (26 Nov 2026: the 64DD's disks; empty, no 64DD cheats exist)
 };
 const ATARI = { a2600: 'atari2600', a5200: 'atari5200', a7800: 'atari7800', alynx: 'atarilynx' };
 const SEGA8 = { sg1000: 1, sms: 1, gg: 1, n64: 1, snes: 1 };   // n64: the same naming (22 Nov 2026)   // 20 Nov 2026: the bucket is named like the system, the key like its covers
@@ -80,6 +81,9 @@ export async function placesFor(sys, bytes, info) {
     return order.map(bucket => ({ bucket, key }));
   }
   if (ATARI[sys]) return [{ bucket: ATARI[sys], key: sys + '-x' + (await sha('SHA-256', b)).slice(0, 12) }];
+  /* A 64DD disk (26 Nov 2026: its own system in R2): the .ndd image, 64,931,840 bytes (index.html _n64IsDisk, disk.mjs),
+     keeps its n64-x name; its cheats file is in the 64DD's own bucket. */
+  if (sys === 'n64' && b.length === 0x3DEC800) return [{ bucket: 'n64dd', key: 'n64-x' + (await sha('SHA-256', b)).slice(0, 12) }];
   if (SEGA8[sys]) return [{ bucket: sys, key: sys + '-x' + (await sha('SHA-256', b)).slice(0, 12) }];
   if (sys === 'pm') return [{ bucket: 'pm', key: 'pm-x' + (await sha('SHA-256', b)).slice(0, 12) }];   // 28 Oct 2026: our own cheats
   return [];

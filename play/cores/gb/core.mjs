@@ -22,8 +22,8 @@ import { CoreAudioSource, coreHasAudio, discardCoreAudio } from '../../gameboy/w
 import { PALETTES, DEFAULT_PALETTE, saveState, stateHeader, cartFingerprint,
          STATE_HEADER, STATE_MAGIC, STATE_VERSION, STATE_FLAG_BIOS } from '../../gameboy/web/shell.js';
 import { cgbAssignmentFor, cgbAppliesTo, cgbConfigName, cgbExplain, cgbDefaultManual } from '../../gameboy/cgb-assign.js';
-import { cgbStartup } from '../../gameboy/cgb-boot.js?v=2.3.0';
-import { logoLayout, GLYPHS, cartLogoScreen } from '../../gameboy/gb-boot.js?v=2.3.0';
+import { cgbStartup } from '../../gameboy/cgb-boot.js?v=2.3.1';
+import { logoLayout, GLYPHS, cartLogoScreen } from '../../gameboy/gb-boot.js?v=2.3.1';
 import { CGB_MANUAL } from '../../gameboy/cgb-palettes.js';
 import { CoreError } from '../../host/core-api.mjs';
 /* 2026-10-24: the extra hardware around the console. The Super Game Boy's SNES side
@@ -34,11 +34,11 @@ import { GB_MODE } from './mode.mjs';
 /* 25 Oct: the Super Game Boy shelf. Opened with ?console=sgb, the game always plays as on
    a Super Game Boy; the border is the game's own, else Nintendo's default read from the player's own SNES
    program (firmware 'sgb', from the game server; sgb-border.mjs), else plain black; or fan art. */
-import { biosBorder, builtinBorders } from './sgb-border.mjs?v=2.3.0';
-import { ourSgbBorder } from '../../gameboy/sgb-border-ours.js?v=2.3.0';
-import { cheatEngine } from '../cheats-core.mjs?v=2.3.0';
-import { TEAL, colourCorrectionTable } from './colour.mjs?v=2.3.0';
-import { PANELS, slowScreen } from './lcd.mjs?v=2.3.0';
+import { biosBorder, builtinBorders } from './sgb-border.mjs?v=2.3.1';
+import { ourSgbBorder } from '../../gameboy/sgb-border-ours.js?v=2.3.1';
+import { cheatEngine } from '../cheats-core.mjs?v=2.3.1';
+import { TEAL, colourCorrectionTable } from './colour.mjs?v=2.3.1';
+import { PANELS, slowScreen } from './lcd.mjs?v=2.3.1';
 const ON_SGB_SHELF = (() => { try { return new URLSearchParams(globalThis.location.search).get('console') === 'sgb'; } catch (_) { return false; } })();
 const SGB_FANART = 'https://pub-5656d877345d49ae96626afa8d6ebd56.r2.dev';   // sgb-borders: <SHA-1 of the cartridge>.jpg, 1920x1080
 
@@ -1112,12 +1112,28 @@ export async function create(env) {
     serialize() {
       if (!machine || !machine.alive) throw new CoreError('unsupported', 'nothing is running');
       if (gbs) throw new CoreError('unsupported', 'A music file has no saves.');
-      const base = saveState(machine, cart);
+      /* A STATE AS THE LOAD WILL PUT IT IN (29 Nov 2026). unserialize lets every button go (the host then sends
+         what is held at that moment), so the buttons held while a state is taken are not part of what it restores.
+         They were still in the saved bytes, so a state taken with a button down never read back as itself (the
+         Continue row's read-back check, about one save in two while a game is played). The state is now taken with
+         the buttons let go, and the live machine is then put back byte for byte, so the game playing feels nothing. */
+      const liveCtx = machine.buttons ? machine.context.slice() : null;
+      const liveCtx2 = m2 && m2.buttons ? m2.context.slice() : null;
+      let base, ctx2 = null;
+      try {
+        if (liveCtx) host.exports.gb_set_buttons(machine.ctx, 0);
+        if (liveCtx2) host.exports.gb_set_buttons(m2.ctx, 0);
+        base = saveState(machine, cart);
+        if (m2) ctx2 = m2.context.slice();   // player 2's console, as its trailer below
+      } finally {
+        if (liveCtx) machine.context.set(liveCtx);
+        if (liveCtx2) m2.context.set(liveCtx2);
+      }
       /* trailers. The Super Game Boy's SNES side (border, colours) and the second linked
          console are not in the first machine's context, so they follow it, each tagged. */
       const tails = [];
       if (sgb) tails.push([SGB_TAG, sgb.save()]);
-      if (m2) { const c2 = new Uint8Array(m2.context), f = new Uint8Array(X.memory.buffer, fb2, SCREEN_W * SCREEN_H * 2); const t = new Uint8Array(c2.length + f.length); t.set(c2); t.set(f, c2.length); tails.push([LINK_TAG, t]); }
+      if (m2) { const c2 = ctx2, f = new Uint8Array(X.memory.buffer, fb2, SCREEN_W * SCREEN_H * 2); const t = new Uint8Array(c2.length + f.length); t.set(c2); t.set(f, c2.length); tails.push([LINK_TAG, t]); }
       const n = tails.reduce((a, [, b]) => a + 8 + b.length, base.length);
       /* then the BESS part, so other emulators can load this state too (its memories point into our own context) */
       const bess = bessPart(n);

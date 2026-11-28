@@ -29,7 +29,7 @@
   })();
   var LICENCE_URL = 'https://creativecommons.org/licenses/by-sa/4.0/';
   // Bumped with every pack rebuild so a cached index.json or shard is never mixed with new ones.
-  var DATA_TAG = '?v=2.3.0-ddmeta2';   // 26 Nov: n64dd developer corrections (was 2.3.0-ddmeta1: the 64DD shelf n64dd)
+  var DATA_TAG = '?v=2.3.1';   // 26 Nov: n64dd developer corrections (was 2.3.0-ddmeta1: the 64DD shelf n64dd)
   // was '?v=2.3.0-n64site';   // 4 Nov: LaunchBox descriptions where no other source has one; one game, one group
   // LaunchBox user ratings. Turned off 2026-10-14 when testing found the links opened wrong games; back on after the audit (every scored record: name, platform, rating, votes and linked page match). false hides them.
   var SHOW_LB = true;
@@ -87,11 +87,18 @@
   function isGnw(d) { return !!(d && !d.catalogue && d.series); }
   /* A bad copy repaired on load is its clean copy (firmware/site/repairs.js, 13 Nov 2026): its
      details are the clean copy's. */
+  /* Kept per id once the repairs list is here (28 Nov 2026): every content change asks it for every
+     title (years, ratings), about 46,000 with a big library, and the answer for an id never changes after that. */
+  var _keyOf = new Map();
   function keyOf(d) {
-    var m = /-x([0-9a-f]{12})$/.exec(String(d.id || ''));
+    var id = String(d.id || ''), k = _keyOf.get(id);
+    if (k !== undefined) return k;
+    var m = /-x([0-9a-f]{12})$/.exec(id);
     if (!m) return null;
     var c = null; try { c = window.CWSRepair && window.CWSRepair.clean12(m[1]); } catch (e) { c = null; }
-    return c || m[1];
+    k = c || m[1];
+    if (self.CWSRepairAlias && window.CWSRepair) _keyOf.set(id, k);
+    return k;
   }
 
   function findById(d) {
@@ -214,7 +221,7 @@
          call a content change makes; the reader's place is kept). */
       if (later && window.Emby && typeof Emby.reseedGameTiles === 'function') {
         clearTimeout(_yearsRepaint);
-        _yearsRepaint = setTimeout(function () { try { Emby.reseedGameTiles({ force: true }); } catch (e) {} }, 0);
+        _yearsRepaint = setTimeout(function () { try { Emby.reseedGameTiles({ force: true, only: [] }); } catch (e) {} }, 0);   // only: no shelf changed, the dates did
       }
       return now + later;
     });
@@ -512,8 +519,24 @@
   }
 
   // ------------------------------------------------------------ box art
+  /* By an index of the list's places (28 Nov 2026): a look through the whole list for every tile
+     drawn took 0.17 s a draw on a 41,700 file library. The index is made again when the list is another or
+     another length, and a place that no longer holds that id is looked up the old way (and the index made again). */
+  var _devIdx = null, _devArr = null, _devLen = -1;
   function deviceFor(id) {
-    try { return (typeof ALL_DEVICES !== 'undefined') ? ALL_DEVICES.find(function (x) { return x.id === id; }) : null; } catch (e) { return null; }
+    try {
+      if (typeof ALL_DEVICES === 'undefined' || !ALL_DEVICES) return null;
+      var A = ALL_DEVICES;
+      if (_devArr !== A || _devLen !== A.length || !_devIdx) {
+        _devIdx = new Map(); _devArr = A; _devLen = A.length;
+        for (var i = A.length - 1; i >= 0; i--) if (A[i]) _devIdx.set(A[i].id, i);   // the first of a repeated id wins, as find() did
+      }
+      var k = _devIdx.get(id);
+      if (k !== undefined && A[k] && A[k].id === id) return A[k];
+      var d = A.find(function (x) { return x.id === id; });
+      if (d) _devIdx = null;   // the list changed in place: index it again next time
+      return d;
+    } catch (e) { return null; }
   }
 
   /* The Media grid's box-art modes for a game tile no cover mount of emby.js claimed

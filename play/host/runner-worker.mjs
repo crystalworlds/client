@@ -29,7 +29,7 @@ import { CoreError } from './core-api.mjs';
    48 frames a second: 15 pictures a second). Off for every other system: their frames are short and the
    picture costs them more than it gives. */
 export async function createWorkerCore(url, env, { channels = 1, maxInFlight = 2, everyPicture = false, createMs = 0 } = {}) {
-  const w = new Worker(new URL('./core-worker.js?v=2.3.0-prepush1', import.meta.url), { type: 'module' });
+  const w = new Worker(new URL('./core-worker.js?v=2.3.1-perfcheck', import.meta.url), { type: 'module' });
   const t0 = performance.now(); let lastSign = 'none';
   let seq = 0, inFlight = 0, video = null, wantState = false, wantVideo = true, latest = null, latestVideo = null, inputs = [], mirror = { frames: 0, model: null, ready: true, bdirty: null };
   let audioQ = [], audioFrames = 0, options = null, details = null, dead = null, ports = [];
@@ -50,6 +50,7 @@ export async function createWorkerCore(url, env, { channels = 1, maxInFlight = 2
       inFlight = Math.max(0, inFlight - 1);
       if (typeof d.ms === 'number') { proxy.cost.n++; proxy.cost.ms += d.ms; if (d.ms > proxy.cost.max) proxy.cost.max = d.ms; }
       if (d.video) video = d.video;
+      if (!d.video) wantVideo = true;   // a frame with no picture asks for one again, so a picture never stops for good on a core without everyPicture (28 Nov 2026)
       // Sound is handed on the moment it arrives (onAudio), not on the page's next tick.
       if (d.audio && d.audio.frames) { if (proxy.onAudio) proxy.onAudio(d.audio.data, d.audio.frames); else { audioQ.push(d.audio.data); audioFrames += d.audio.frames; } }
       if (d.state) { latest = d.state; latestVideo = d.video || null; }   // the picture of the same frame as the state (rewind)
@@ -170,6 +171,8 @@ export async function createWorkerCore(url, env, { channels = 1, maxInFlight = 2
     get rumble() { return mirror.rumble | 0; },
     get fps() { return typeof mirror.fps === 'number' ? mirror.fps : null; },   // the N64's fields a second, live (core-worker.js mirror)
     get engine() { return mirror.engine || null; },                            // the N64's engine running: 'accurate' or 'fast'
+    get fastNoPicture() { return typeof mirror.fastNoPicture === 'boolean' ? mirror.fastNoPicture : null; },   // the Performance check: the N64 module's own no-picture flag, when it has one
+    get picturesDrawn() { return typeof mirror.picturesDrawn === 'number' ? mirror.picturesDrawn : null; },
     destroy() { try { w.terminate(); } catch (_) {} },
   };
   if (has.details) proxy.details = () => details || '';

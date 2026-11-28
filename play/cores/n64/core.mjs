@@ -22,11 +22,11 @@ import { tablesFromRows, gameKey, lookUp, defaultPak } from "./machine/game-tabl
 import { DEAD_ZONE, stateOf } from "./pads.mjs?v=29e40393f9c9";
 import { makePorts, PORTS, portOfOption, portOfPak, pakId } from "./ports.mjs?v=ac70dba3f1d1";
 import { SLOTS, PREFERRED_FIELD, preferredOf, regionOf, chooseStart, NONE } from "./machine/firmware-rule.mjs?v=3caf6089a39c";
-import { makeResampler } from "./sound.mjs?v=e0b1ca2d327a";
+import { makeResampler } from "./sound.mjs?v=968dc555d2e8";
 import { sha256 } from "./machine/sha256.mjs?v=5ca4ef310af2";
 import * as TPAK from "./tpak.mjs?v=32a45e039147";
 import { watcher, WAYS as CARD_WAYS } from "./machine/card-choose.mjs?v=8bb37d8b9931";
-import { cardDevice, makeCard } from "./machine/modeb-card.mjs?v=92e6c3449e2b";
+import { cardDevice, makeCard } from "./machine/modeb-card.mjs?v=5c33f45f8b7b";
 import * as DD from "./disk.mjs?v=b3dd58d1f949";
 
 const TICKS_A_SECOND = 187_500_000;
@@ -80,7 +80,8 @@ export const manifest = {
 // env: the site's (now, emit, log, audioRate). env.files, given by a test host only: { core, tables } in place of
 // fetching them from beside this file. env.fault: a number that makes this module wrong on purpose (tests only).
 export async function create(env = {}) {
-  const fault = Number(env.fault) || 0;
+  const fault = Number(env.fault ?? new URL(import.meta.url).searchParams.get("fault")) || 0;
+  const cardSwitchedOff = () => env.card === false || new URL(import.meta.url).searchParams.get("card") === "0";   // (the address's, for a test host in a browser, whose runner gives no env.fault)
   const at = (rel) => new URL(rel, import.meta.url);
   // A machine file that does not come within FILE_WAIT_MS (the request and its whole body) is asked for once more; if
   // it does not come again the load fails, saying so: a connection that stalls must not leave the page waiting for ever.
@@ -172,7 +173,7 @@ export async function create(env = {}) {
     // drawing thread's; which road draws is then measured on the device while the game plays, and measured again (below,
     // "the card's choice"). No WebGPU, no such file or no shader: the builds below, exactly as before.
     // (The fast engine, Mode B, is never given the card: its builds hold no card's road, and the two are untried together.)
-    const gpuOffered = engine !== "fast" && !onPageMain && env.card !== false && !!globalThis.navigator?.gpu;
+    const gpuOffered = engine !== "fast" && !onPageMain && !cardSwitchedOff() && !!globalThis.navigator?.gpu;
     let cardShader = null;
     if (engine === "fast") { /* taken */ }
     else if (gpuOffered && workersToHave >= 2 && (threadBytes = await tryFile("n64core-threads-card.wasm", "coreThreadsCard"))) {
@@ -206,7 +207,41 @@ export async function create(env = {}) {
   let { fastCardAsked, fastGpu, scaleKept } = await fastSetup(engine);
   let FAST_SCALE = scaleOf(scaleKept);
   let fastCard = null;
-  const fastCardText = () => (fastCard ? (fastCard.standing() ? `picture: the graphics card, ${FAST_SCALE} times the console's size` : `picture: the RDP (the card's road was left: ${fastCard.state().why})`)
+  // env.videoBitmap: the host's word that its worker runner passes a frame of format "bitmap" on by transfer and that its
+  // page draws one. With it, while the card draws, a field is handed as an ImageBitmap made from this worker's own canvas
+  // (an OffscreenCanvas with the card's WebGPU context): the field just run, at the size the card drew it, with no bytes
+  // read back. Without the word, or when the card's road is left, bytes as before. The accurate engine never hands one.
+  const BITMAP_ASKED = env.videoBitmap === true && typeof OffscreenCanvas === "function";
+  let bitmapRoom = null, bitmapsGiven = 0;
+  // WHICH ROAD'S PICTURE. The card's road standing says only that the card may draw: a game whose microcode the fast
+  // engine does not read has its lists run on the RSP and drawn by the RDP into memory, and the card draws nothing. So
+  // the card's picture is given only while the card has drawn since the RDP last drew anything but its syncs (the card's
+  // road sends the RDP its full syncs alone); otherwise memory's, the RDP road's. Looked at after every field.
+  const RDP_SYNC_SLACK = 4, CARD_DREW_WITHIN = 60;
+  let roads = { passes: 0, commands: 0, syncs: 0, origin: -1, cardField: -1, rdpField: -1 };
+  const roadsClear = () => { roads = { passes: fastCard?.passes ?? 0, commands: 0, syncs: 0, origin: -1, cardField: -1, rdpField: -1 }; };
+  const roadsStep = () => {
+    const X = x(), M = m(), commands = Number(X.n64_rdp_commands_run?.(M) ?? 0), syncs = Number(X.n64_rdp_full_syncs?.(M) ?? 0);
+    const passes = fastCard ? fastCard.passes : roads.passes;
+    if (passes !== roads.passes) roads.cardField = field;
+    if (commands - roads.commands > syncs - roads.syncs + RDP_SYNC_SLACK) roads.rdpField = field;
+    // (memory's road: a full sync of the RDP, or another image shown by the VI, as a game that draws with its CPU shows one)
+    const origin = (X.n64_vi_reg?.(M, 1) ?? 0) & 0xFFFFFF;
+    const finished = roadIsCard() ? passes !== roads.passes : syncs !== roads.syncs || (roads.origin >= 0 && origin !== roads.origin);
+    roads.passes = passes; roads.commands = commands; roads.syncs = syncs; roads.origin = origin;
+    if (finished && fault !== 2204) { picturesDrawn++; lastDrawnAt = performance.now(); }   // 2204, wrong on purpose: no picture is ever counted as finished
+  };
+  // (2203, wrong on purpose: the card's picture whenever its road stands, as site-modeb-3 gave it)
+  const roadIsCard = () => !!fastCard?.standing() && (fault === 2203 || (roads.cardField >= 0 && roads.cardField >= roads.rdpField));
+  // The card draws now: it drew in the last CARD_DREW_WITHIN fields (the fast engine's workers wait only while it does).
+  const cardDrawing = () => !!fastCard?.standing() && roads.cardField >= 0 && field - roads.cardField <= CARD_DREW_WITHIN;
+  // PICTURES FINISHED: a running count of the fields in which the road in force finished a picture (the card drew a pass,
+  // or the RDP a full sync), and whether Performance has finished none for NO_PICTURE_MS while fields run.
+  const NO_PICTURE_MS = Number(env.noPictureMs) || 5000;
+  let picturesDrawn = 0, lastDrawnAt = 0, lastFieldAt = 0;
+  const fastNoPictureNow = () => !!game && engine === "fast" && !frozen && performance.now() - lastFieldAt < 1000 && performance.now() - lastDrawnAt > NO_PICTURE_MS;
+  const bitmapNow = () => BITMAP_ASKED && fault !== 2200 && roadIsCard();
+  const fastCardText = () => (fastCard ? (fastCard.standing() ? (roadIsCard() ? `picture: the graphics card, ${FAST_SCALE} times the console's size${bitmapNow() ? ", handed as a bitmap" : ""}` : "picture: the RDP (the card's road stands, and the card draws nothing of this now)") : `picture: the RDP (the card's road was left: ${fastCard.state().why})`)
     : `picture: the RDP (${!fastCardAsked ? "the card is switched off" : !fastGpu ? "this browser offers no WebGPU here" : fastGpu.lost ? "the graphics card was lost" : "the core file has no piece for the card"})`);
   startTimes.fetchCore = performance.now() - t0;
   const tableTexts = env.files?.tables ?? Object.fromEntries(await Promise.all(TABLES.map(async (n) => [n, await fetched("machine/" + n, "text").catch(() => null)])));
@@ -269,7 +304,7 @@ export async function create(env = {}) {
   // (n64_vi_field_later, into one of ROOMS rooms of this module's own) and never waits for it. The pictures asked wait
   // in a short queue in field order; the drawing thread makes them in that order.
   const ROOMS = 6;
-  let later = [], shown = null, rooms = null, roomTurn = 0, askedAt = -10, frameCount = 0;
+  let later = [], shown = null, rooms = null, roomTurn = 0, askedAt = -10, frameCount = 0, cardShown = null;
   // How the threaded build gives its picture (test.pictureWay, a test host's; "queue" is the module's own):
   //   "queue"   pictures in order, none twice, and the machine's worker never waits: video() gives the newest picture
   //             made that was not given yet, or nothing (null: the page keeps the picture it has) when the drawing
@@ -296,10 +331,16 @@ export async function create(env = {}) {
     if (!number) return;
     later.push({ field, bytes, room: r.room, info: r.info, made: () => X.n64_vi_field_made(number) !== 0 });
   };
+  // A picture made is copied out of its room (the drawing thread will write the room again) into one of two of this
+  // worker's own, taking turns: never the one the picture given last lies in, which may be given again.
+  const pictureRooms = [null, null];
   const takePicture = (e) => {
     const t = performance.now(), X = x(), info = new Uint32Array(X.memory.buffer, e.info, 4);
     if (!info[2]) return null;
-    const w = info[2], h = info[3], data = new Uint32Array(new Uint8Array(X.memory.buffer, e.room, w * h * 4).slice().buffer);
+    const w = info[2], h = info[3], i = pictureRooms[0] && shown && shown.data === pictureRooms[0] ? 1 : 0;
+    if (!pictureRooms[i] || pictureRooms[i].length !== w * h) pictureRooms[i] = new Uint32Array(w * h);
+    const data = pictureRooms[i];
+    new Uint8Array(data.buffer).set(new Uint8Array(X.memory.buffer, e.room, w * h * 4));
     costs.take += performance.now() - t;
     return { w, h, data, field: e.field };
   };
@@ -342,7 +383,7 @@ export async function create(env = {}) {
   const stopCard = () => { if (!card) return; try { card.worker?.terminate(); } catch { /* gone */ } card = null; };
   const startCard = () => {
     card = { state: "none", worker: null, adapter: null, since: performance.now(), way: CARD_WAYS[0], why: "", watch: null, held: null, means: null, measures: 0, changes: 0, events: [], failedBefore: 0, begin: null, looksAMs: 0 };
-    if (!cardHas()) { card.why = engine === "fast" ? "not with the fast engine" : gpuOffered ? "the core file has no card" : onPageMain || !game.core.sharedWith ? "no drawing thread" : env.card === false ? "switched off by the host" : "this browser offers no WebGPU"; return; }
+    if (!cardHas()) { card.why = engine === "fast" ? "not with the fast engine" : gpuOffered ? "the core file has no card" : onPageMain || !game.core.sharedWith ? "no drawing thread" : cardSwitchedOff() ? "switched off by the host" : "this browser offers no WebGPU"; return; }
     // (A build with the card has its desk drawn by the core itself until a host says otherwise: the road is switched off
     // here, so that the drawing thread draws exactly as a build without the card until a card serves and is chosen.)
     if (fault !== 1903) game.core.x.n64_rdp_card_live(game.core.machine, 0);   // 1903, wrong on purpose: the road is left as the build has it
@@ -352,7 +393,7 @@ export async function create(env = {}) {
     const c = game.core, deskAt = c.x.n64_rdp_card_desk();
     card.failedBefore = Number(c.x.n64_rdp_card_count(5));
     try {
-      card.worker = new Worker(new URL("./card-worker.mjs?v=1a0bb93318c7", import.meta.url), { type: "module", name: "n64-card" });
+      card.worker = new Worker(new URL("./card-worker.mjs?v=e4d3a3d44823", import.meta.url), { type: "module", name: "n64-card" });
       const mine = card;
       card.worker.onmessage = ({ data }) => {
         if (card !== mine || !data?.card) return;
@@ -445,9 +486,9 @@ export async function create(env = {}) {
     held.fields++;
     let rspAField = 0;
     if (held.fields % FAST_NEED_EVERY === 0) { const now = rspCount(); rspAField = (now - held.rsp) / FAST_NEED_EVERY; held.rsp = now; }
-    const cardDraws = !!fastCard && fastCard.standing();
+    const cardDraws = cardDrawing() || (held.fields <= CARD_DREW_WITHIN && !!fastCard?.standing());
     if (!held.force && !fastWorkersNeeded({ card: cardDraws, rspAField })) return;
-    held.started = held.force ? "a test host asked" : !cardDraws ? "the card's road was left" : "work stays on the RSP";
+    held.started = held.force ? "a test host asked" : !fastCard?.standing() ? "the card's road was left" : !cardDraws ? "the card drew nothing" : "work stays on the RSP";
     startDrawing();
   };
   const heldText = () => (!held ? "" : held.started ? ` | workers started in play (${held.started})` : " | no worker started (the card draws, nothing for the RSP)");
@@ -555,19 +596,21 @@ export async function create(env = {}) {
   // 10, 13 and 14: at a join, for its whole queue, for room in its ring). Counts only: a WebAssembly core has no clock to time them.
   const FIELD_COUNTS = ["queued", "depthSum", "depthMax", "rspMade", "rspFound", "rspBytes", "rspWaits", "drawingWaits"];
   fieldTimes.counts = new Float64Array(FIELD_KEEP * FIELD_COUNTS.length);
-  let countsBefore = null;
-  const countsNow = () => {
+  let countsBefore = null, countsSpare = [];
+  // (into: the array written, so that a field makes none)
+  const countsNow = (into = []) => {
     const X = x(), rdp = X.n64_rdp_thread_count, jit = X.n64_rsp_jit_count, rcp = X.n64_rcp_count;
-    return [rdp ? Number(rdp(5)) : NaN, rdp ? Number(rdp(6)) : NaN, rdp ? Number(rdp(7)) : NaN, jit ? Number(jit(m(), 0)) : NaN, jit ? Number(jit(m(), 1)) : NaN, jit ? Number(jit(m(), 5)) : NaN,
-      rcp ? Number(rcp(6)) : NaN, rdp ? Number(rdp(10)) + Number(rdp(13)) + Number(rdp(14)) : NaN];
+    into[0] = rdp ? Number(rdp(5)) : NaN; into[1] = rdp ? Number(rdp(6)) : NaN; into[2] = rdp ? Number(rdp(7)) : NaN; into[3] = jit ? Number(jit(m(), 0)) : NaN; into[4] = jit ? Number(jit(m(), 1)) : NaN; into[5] = jit ? Number(jit(m(), 5)) : NaN;
+    into[6] = rcp ? Number(rcp(6)) : NaN; into[7] = rdp ? Number(rdp(10)) + Number(rdp(13)) + Number(rdp(14)) : NaN;
+    return into;
   };
   const fieldCounts = (i, add) => {
-    const now = countsNow(), c = fieldTimes.counts, o = i * FIELD_COUNTS.length;
+    const now = countsNow(countsSpare), c = fieldTimes.counts, o = i * FIELD_COUNTS.length;
     for (let k = 0; k < now.length; k++) {
       const d = k === 2 ? now[k] : now[k] - (countsBefore ? countsBefore[k] : 0);
       c[o + k] = add && k !== 2 ? c[o + k] + d : d;
     }
-    countsBefore = now;
+    countsSpare = countsBefore ?? []; countsBefore = now;
   };
   // The game's own speed for the readout, from the last READOUT_FIELDS fields of the ring (or as many as there are): fields
   // a second from their start times, the worker's median ms a field and the time the slowest 1% take at least (the 99th
@@ -712,7 +755,7 @@ export async function create(env = {}) {
     core.model = TV_NAMES[game.television];
     // With the thread: the picture is taken by the VI as it sends each line (n64_vi_watch), which needs nothing settled,
     // into room for two fields; and the drawing worker is started.
-    later = []; shown = null; rooms = null; askedAt = -10;
+    later = []; shown = null; rooms = null; askedAt = -10; cardShown = null; roadsClear(); picturesDrawn = 0; lastDrawnAt = performance.now(); lastFieldAt = 0;
     const tw = performance.now();
     held = null;
     if (game.core.sharedWith && !testNoDrawing) {
@@ -722,7 +765,7 @@ export async function create(env = {}) {
     startCard();
     startTimes.startWorkers = performance.now() - tw;
   }
-  let raw = false, testKept = null;
+  let raw = false, testKept = null, whyView = null, whyAt = -1, silence = new Int16Array(0), viView = null;
   const applyInput = () => {
     if (!game) return;
     ports.late(game.si, options.pak);
@@ -797,7 +840,11 @@ export async function create(env = {}) {
   const core = {
     // Whether the thread this module runs in is cross-origin isolated and can make a shared memory (the drawing thread's
     // build needs both; the page learns it from here, as the worker's own answer).
-    info: Object.defineProperty(infoNow(), "fieldsPerSecond", { get: () => (game ? fieldsPerSecondNow() : null), enumerable: true, configurable: true }),
+    info: Object.defineProperties(Object.assign(infoNow(), { videoBitmap: BITMAP_ASKED }), {
+      fieldsPerSecond: { get: () => (game ? fieldsPerSecondNow() : null), enumerable: true, configurable: true },
+      picturesDrawn: { get: () => picturesDrawn, enumerable: true, configurable: true },
+      fastNoPicture: { get: () => fastNoPictureNow(), enumerable: true, configurable: true },
+    }),
     model: null, frames: 0, rumble: 0,
 
     // req: { game: { bytes, name, sha256 }, firmware: { [slot id]: bytes }, options }
@@ -884,16 +931,19 @@ export async function create(env = {}) {
       drawingUp();
       cardStep();
       if (fastCard) { const c0 = performance.now(); fastCard.flush(); const d = performance.now() - c0; costs.machine += d; lastWork += d; }
-      const why = Number(new BigUint64Array(x().memory.buffer, watchAt + 64 * 8, 1)[0]);
+      roadsStep(); lastFieldAt = performance.now();
+      if (!whyView || whyView.buffer !== x().memory.buffer || whyAt !== watchAt) { whyView = new BigUint64Array(x().memory.buffer, watchAt + 64 * 8, 1); whyAt = watchAt; }
+      const why = Number(whyView[0]);
       if (why === 2) { frozen = true; env.emit?.("error", { message: "The game stopped: the machine froze." }); return; }
       if (why === 1) { field++; core.frames = field; readMotor(); }
-      if (drawing?.up && drawing.picture && pictureWay !== "now" && !fastCard?.standing()) askPicture();
+      if (drawing?.up && drawing.picture && pictureWay !== "now" && !roadIsCard()) askPicture();   // (the RDP road's picture, whenever the card's is not the one given)
       video = null;
       // The sound the console made in this field, as it made it, resampled to the device's rate.
       for (const run of ai.takeRuns()) {
         const clock = ai.clockHz(), rate = clock[0] / clock[1] / run.period;
         if (rate < 4000 || rate > 200000) continue;     // a period no sound device plays: not sound
-        const frames = run.silent ? new Int16Array(run.count * 2) : run.frames;
+        if (run.silent && silence.length < run.count * 2) silence = new Int16Array(run.count * 2);
+        const frames = run.silent ? silence.subarray(0, run.count * 2) : run.frames;
         sound.push(frames, rate);
         if (fault === 403) sound.push(frames, rate);   // 403, wrong on purpose: frames are given twice, which fills in sound the console did not make
         if (env.keepSent) { sent.frames += frames.length >> 1; sent.parts.push({ rate, frames }); }
@@ -904,7 +954,7 @@ export async function create(env = {}) {
       if (!game) return null;
       if (video) return video;
       const t0 = performance.now();
-      try { return fastCard?.standing() ? core._cardVideo() : core._composeVideo(); } finally { const d = performance.now() - t0; costs.picture += d; costs.pictures++; lastWork += d; fieldWork(d); }
+      try { return roadIsCard() ? core._cardVideo() : core._composeVideo(); } finally { const d = performance.now() - t0; costs.picture += d; costs.pictures++; lastWork += d; fieldWork(d); }
     },
     audio() {
       const t0 = performance.now();
@@ -913,12 +963,33 @@ export async function create(env = {}) {
     // The fast engine's field from the graphics card: the newest one read back and not given yet, or nothing (the page
     // keeps the picture it has) while the next is on its way; the read of this field's picture is asked for here.
     _cardVideo() {
+      if (bitmapNow()) return core._cardBitmap();                                // (2200, wrong on purpose: bytes read back though the host takes a bitmap)
+      // The site's host asks for a picture only after a frame brought it one (its runner's wantVideo is set by a paint), so
+      // a frame with none would stop its pictures for good: while the next field is being read back, the last one read is
+      // given again, and before any has come, memory's picture.
       const got = fastCard.latest();
       fastCard.read();
-      if (!got) { video = null; return null; }
-      video = { format: "rgba8888", width: got.width, height: got.height, stride: got.width, data: got.data, pixelAspect: 0.5, rotation: 0 };
-      noteShown(field, field);
+      if (got) cardShown = got;
+      else if (fault === 2202) { video = null; return null; }                  // 2202, wrong on purpose: nothing is given while a read is on its way, and the host's pictures stop
+      else if (!cardShown) return core._composeVideo();
+      video = { format: "rgba8888", width: cardShown.width, height: cardShown.height, stride: cardShown.width, data: cardShown.data, pixelAspect: 0.5, rotation: 0 };
+      noteShown(field, got ? field : lastShownField);
       return video;
+    },
+    // The field just run as a bitmap of this worker's canvas, at the size the card drew it (the VI's window times the card's
+    // scale, half a line a field's line: whole frames, so a pixel is square). Made anew for every ask, since a bitmap is
+    // transferred once; never kept in `video`. Where the VI shows an image the card drew nothing into, the picture is
+    // memory's, as bytes.
+    _cardBitmap() {
+      if (fastCard.shownAddress() === null) return core._composeVideo();
+      const win = winNow(), s = fastCard.scale, w = Math.max(1, (win.width * s) >> 1), h = Math.max(1, (win.rows * s) >> 1);
+      let r = bitmapRoom;
+      if (!r || r.w !== w || r.h !== h || r.device !== fastCard.device) { const canvas = new OffscreenCanvas(w, h); r = bitmapRoom = { canvas, context: fastCard.configure(canvas), w, h, device: fastCard.device }; }
+      if (fault !== 2201 && !fastCard.show(r.context)) return core._composeVideo();   // 2201, wrong on purpose: the bitmap is taken before the field is drawn into the canvas
+      const bitmap = r.canvas.transferToImageBitmap();
+      video = null; askedAt = frameCount; bitmapsGiven++;
+      noteShown(field, field);
+      return { format: "bitmap", bitmap, width: w, height: h, pixelAspect: 1, rotation: 0 };
     },
     // The field the VI sends now, each line written twice so that it has a frame's shape.
     _composeVideo() {
@@ -985,7 +1056,8 @@ export async function create(env = {}) {
       const w = win.width, h = win.rows >> 1, bytes = w * h * 4, c = game.core;
       if (!c.viRoom || c.viRoomBytes < bytes) { c.viRoom = c.alloc(bytes); c.viRoomBytes = bytes; c.viInfo = c.alloc(16); }
       const made = X.n64_vi_field_now(M, c.viRoom, win.x0, w, win.top, win.rows, X.n64_vi_state(M, 1) & 1, 0, c.viInfo);
-      const data = new Uint32Array(X.memory.buffer, c.viRoom, w * h);
+      if (!viView || viView.buffer !== X.memory.buffer || viView.byteOffset !== c.viRoom || viView.length !== w * h) viView = new Uint32Array(X.memory.buffer, c.viRoom, w * h);
+      const data = viView;
       if (!made) data.fill(0xFF000000);
       video = { format: "rgba8888", width: w, height: h, stride: w, data, pixelAspect: 0.5, rotation: 0 };
       noteShown(field, field);
@@ -1019,14 +1091,15 @@ export async function create(env = {}) {
       if (id === "test.raw") { if (!game) return "unknown"; raw = !!v; if (v) game.si.set(0, v.buttons >>> 0, v.x | 0, v.y | 0); else applyInput(); return "live"; }
       // The SHA-256 of the field the tools take (the even one, 640 by half the frame's lines, four bytes a pixel as the
       // core makes them), as a pinned picture is: answered as the setting's own answer.
-      if (id === "test.fastCard") return JSON.stringify(fastCard ? { ...fastCard.state(), text: fastCardText() } : { on: false, pending: 0, text: engine === "fast" ? fastCardText() : "not the fast engine" });
+      if (id === "test.pictures") return JSON.stringify({ picturesDrawn, fastNoPicture: fastNoPictureNow(), road: roadIsCard() ? "card" : "rdp", cardField: roads.cardField, rdpField: roads.rdpField, field });
+      if (id === "test.fastCard") return JSON.stringify(fastCard ? { ...fastCard.state(), text: fastCardText(), bitmap: { asked: BITMAP_ASKED, now: bitmapNow(), given: bitmapsGiven } } : { on: false, pending: 0, text: engine === "fast" ? fastCardText() : "not the fast engine" });
       if (id === "test.picture") { if (!game) return "unknown"; settled(); const win = { x0: x().n64_vi_usual_window(m(), 0), width: x().n64_vi_usual_window(m(), 1), top: x().n64_vi_usual_window(m(), 2), rows: x().n64_vi_usual_window(m(), 3) }; const p = fieldNow(game.core, win, 0); return p.made ? sha256(p.pixels) : "none"; }
       // How many instructions between two looks at the clock (the pins were made at 16; the core plays at 1,024).
       if (id === "test.step") { STEP = Math.max(1, Math.min(1 << 20, Number(v) | 0)) || 1024; return "live"; }
       if (id === "test.drawing") { testNoDrawing = v === false; return "live"; }
       // The threads' own counts as they stand (a test host takes differences): the drawing thread's (n64_rdp_thread_count 0 to 24),
       // the RSP thread's (n64_rcp_count 0 to 15) and both threads' states. Nothing is settled or changed.
-      if (id === "test.counts") { if (!game) return "unknown"; const X = x(); return JSON.stringify({ rdp: X.n64_rdp_thread_count ? Array.from({ length: 25 }, (_, i) => Number(X.n64_rdp_thread_count(i))) : null, rcp: X.n64_rcp_count ? Array.from({ length: 16 }, (_, i) => Number(X.n64_rcp_count(i))) : null, rdpState: X.n64_rdp_thread_state ? X.n64_rdp_thread_state() : null, rcpState: X.n64_rcp_thread_state ? X.n64_rcp_thread_state() : null, threads: drawing?.up ? drawing.threads.map((t) => t.name) : [] }); }
+      if (id === "test.counts") { if (!game) return "unknown"; const X = x(); return JSON.stringify({ pictures: Number(X.n64_rdp_full_syncs?.(m()) ?? -1), field, rdp: X.n64_rdp_thread_count ? Array.from({ length: 25 }, (_, i) => Number(X.n64_rdp_thread_count(i))) : null, rcp: X.n64_rcp_count ? Array.from({ length: 16 }, (_, i) => Number(X.n64_rcp_count(i))) : null, rdpState: X.n64_rdp_thread_state ? X.n64_rdp_thread_state() : null, rcpState: X.n64_rcp_thread_state ? X.n64_rcp_thread_state() : null, threads: drawing?.up ? drawing.threads.map((t) => t.name) : [] }); }
       if (id === "test.pictureWay") { if (!["queue", "order", "newest", "now"].includes(v)) return "unknown"; pictureWay = v; later = []; return "live"; }
       // The pictures given since the last ask: how many, how many gave the field shown before again, how many jumped
       // over a field, how far behind the field just run each was (fields: count), the waits for a picture in order.

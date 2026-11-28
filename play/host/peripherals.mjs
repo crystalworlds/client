@@ -328,8 +328,8 @@ export class MatPanel {
     const keyOf = i => { const c = port.controls[i]; return c && c.defaults && c.defaults.key && c.defaults.key[0]; };
     const set = (i, down) => { const k = keyOf(i); if (k) this.input.touchSend(k, down); const b = el.querySelector(`[data-i="${i}"]`); if (b) b.classList.toggle('down', down); };
     const at = e => { const t = document.elementFromPoint(e.clientX, e.clientY); return t && t.closest ? t.closest('.host-mat-pad') : null; };
-    el.addEventListener('pointerdown', e => { const b = at(e); if (!b) return; e.preventDefault(); try { el.setPointerCapture(e.pointerId); } catch (_) {} const i = +b.dataset.i; this.held.set(e.pointerId, i); set(i, true); });
-    el.addEventListener('pointermove', e => { if (!this.held.has(e.pointerId)) return; const b = at(e), was = this.held.get(e.pointerId), now = b ? +b.dataset.i : -1; if (now !== was) { if (was >= 0) set(was, false); if (now >= 0) set(now, true); this.held.set(e.pointerId, now); } });
+    el.addEventListener('pointerdown', e => { const b = at(e); if (!b) return; e.preventDefault(); try { el.setPointerCapture(e.pointerId); } catch (_) {} const i = +b.dataset.i; this.held.set(e.pointerId, i); set(i, true); try { window.CwHaptic && window.CwHaptic.press(e); } catch (_) {} });   // haptic feedback (overlay.js, 27 Nov 2026)
+    el.addEventListener('pointermove', e => { if (!this.held.has(e.pointerId)) return; const b = at(e), was = this.held.get(e.pointerId), now = b ? +b.dataset.i : -1; if (now !== was) { if (was >= 0) set(was, false); if (now >= 0) { set(now, true); try { window.CwHaptic && window.CwHaptic.press(e); } catch (_) {} } this.held.set(e.pointerId, now); } });
     const up = e => { if (!this.held.has(e.pointerId)) return; const i = this.held.get(e.pointerId); this.held.delete(e.pointerId); if (i >= 0 && ![...this.held.values()].includes(i)) set(i, false); };
     el.addEventListener('pointerup', up); el.addEventListener('pointercancel', up); el.addEventListener('lostpointercapture', up);
   }
@@ -355,7 +355,7 @@ export class MatPanel {
    HTTP Range: a tape is 150 to 180 MB and is never copied whole) and the tapes chosen from this
    device this visit, and offers "Choose a tape file…" and Eject. Key Y ejects or inserts. The
    tape's sound plays through the console's own audio. */
-import * as LF from './local-files.mjs?v=2.3.0';
+import * as LF from './local-files.mjs?v=2.3.1';
 export const TAPE_EXT = /\.(study|studybox)$/i;
 const tapeTidy = n => String(n).replace(TAPE_EXT, '').replace(/\s*\((Japan|Unl)\)/g, '');
 /* TAPES REMEMBERED ON THIS DEVICE (2026-10-19; the old NES page's 'tape:handles'): a tape
@@ -905,7 +905,7 @@ export class Printer {
     if (!url) return false;
     window.__cwPrintJob = { url, scale: k, rows: this.rows };
     if (this.printOnTop(url, k)) return true;
-    const page = new URL('./print.html?v=2.3.0', import.meta.url).href;
+    const page = new URL('./print.html?v=2.3.1', import.meta.url).href;
     if (/Android/i.test(navigator.userAgent || '')) {
       const w = window.open(page, '_blank');
       if (w) { this.lastPrintTab = w; return true; }

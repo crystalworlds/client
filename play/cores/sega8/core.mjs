@@ -40,9 +40,9 @@
 import { CoreError } from '../../host/core-api.mjs';
 import { Machine } from './machine.mjs';
 import { guessBoard, stripCopierHeader, decideKey } from './loader.mjs';
-import { cheatEngine } from '../cheats-core.mjs?v=2.3.0';
+import { cheatEngine } from '../cheats-core.mjs?v=2.3.1';
 /* The handhelds' slow screen (the site's shared model, play/cores/gb/lcd.mjs): the picture only, never the frame. */
-import { slowScreen } from '../gb/lcd.mjs?v=2.3.0';
+import { slowScreen } from '../gb/lcd.mjs?v=2.3.1';
 
 /* Fetched with no-store, as the NES core does: a new core or table always reaches the player (20 Nov 2026). */
 const WASM_URL = new URL('./s8play.wasm', import.meta.url);

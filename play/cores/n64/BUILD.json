@@ -1,6 +1,6 @@
 {
  "madeFrom": {
-  "commit": "b6f50ce1432f1c38c6f546798955973f1d046f93",
+  "commit": "9a864fd7bc7814867bf173b04939f03843fe3e22",
   "changedSinceIt": false
  },
  "modeB": {
@@ -48,11 +48,11 @@
  "files": [
   {
    "file": "card-worker.mjs",
-   "sha256": "1a0bb93318c70409e424db49f5539939453481ed765928ad845908c3ad6a3719"
+   "sha256": "e4d3a3d4482382b1baf0208685dea01f4fd9b31e0a4d94b76e8c88993c1f785c"
   },
   {
    "file": "core.mjs",
-   "sha256": "33e4b0c51dc2aa4a5def5cb27dc4ededdd314f5536ed9b7525435a2fa0d20a32"
+   "sha256": "b927ac67f02dd79d6c46f891fa6fa8d3133f3574ad17ecc89f7fbb9f50087261"
   },
   {
    "file": "disk.mjs",
@@ -61,6 +61,10 @@
   {
    "file": "draw-worker.mjs",
    "sha256": "65724dc5d8565af465b9b40b0ed73f06363715e6281950cf497558a5a2670e3a"
+  },
+  {
+   "file": "fast-ok.json",
+   "sha256": "3ed112f3a083b031b6e40e18d04facdb8d2f3c3082715ab76148ff1ad32e6fde"
   },
   {
    "file": "fetch.mjs",
@@ -88,7 +92,7 @@
   },
   {
    "file": "machine/card.mjs",
-   "sha256": "8339d6272279d3a23cdd763d334239d2b92c906c9bb1570a0ad00c786e89993a"
+   "sha256": "72e6464f3bf92ddfad8fa1aefde5db8729572c949748e8228c3eba0f171cdf3d"
   },
   {
    "file": "machine/controller.mjs",
@@ -120,7 +124,7 @@
   },
   {
    "file": "machine/modeb-card.mjs",
-   "sha256": "92e6c3449e2bcf3543b572df1b65445318a0776bb385eef1ce3aa821ad1e1822"
+   "sha256": "5c33f45f8b7bf251dfd254d797072d24dfa7c1054564b31c607494f00267e836"
   },
   {
    "file": "machine/n64core-modeb-thread.wasm",
@@ -200,7 +204,7 @@
   },
   {
    "file": "sound.mjs",
-   "sha256": "e0b1ca2d327a24eb819119a055cff46952f841803ac46c1d76d429751dee6ac5"
+   "sha256": "968dc555d2e879d92ea17aad7a8adc879e6a2bea1dbac177d6b4c407a1b8dbc3"
   },
   {
    "file": "tpak.mjs",

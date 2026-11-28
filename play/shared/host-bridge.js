@@ -182,7 +182,7 @@
     const arm = () => { try { window.CwPlayAudio.armGestures(() => hostAny()); } catch (_) {} };
     if (window.CwPlayAudio) { arm(); return; }
     const sc = document.createElement('script');
-    sc.src = 'play/host/cw-audio.js?v=2.3.0';
+    sc.src = 'play/host/cw-audio.js?v=2.3.1';
     sc.onload = arm;
     (document.head || document.documentElement).appendChild(sc);
   }

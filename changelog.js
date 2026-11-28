@@ -36,7 +36,7 @@
   if (window.CwChangelog) return;
 
   const BASE = 'firmware/changelog/';
-  const INDEX_URL = 'firmware/changelog/index.json?v=2.3.0-changelog3';
+  const INDEX_URL = 'firmware/changelog/index.json?v=2.3.1';
   const IMG_V = '20261007';   // the Systems menu's console pictures (emby.js VG_IMG_V): the same cached files
   const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
   const KIND_ONE = { new: 'New', improvements: 'Improvement', fixes: 'Fix', limits: 'Known limit' };
@@ -558,7 +558,7 @@
   window.addEventListener('keydown', onKey, true);
   (function css() {
     if (document.getElementById('chl-css')) return;
-    const l = document.createElement('link'); l.id = 'chl-css'; l.rel = 'stylesheet'; l.href = 'changelog.css?v=2.3.0-changelog6';
+    const l = document.createElement('link'); l.id = 'chl-css'; l.rel = 'stylesheet'; l.href = 'changelog.css?v=2.3.1';
     document.head.appendChild(l);
   })();
   window.CwChangelog = { html, mount, go, preview: PREVIEW };

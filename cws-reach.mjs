@@ -32,11 +32,11 @@
    functions as the protocol says. Servers and the introducer see public keys,
    signatures and per-server PIN proofs only.
    ======================================================================== */
-import * as P from './cws-proto.mjs?v=2.3.0';
+import * as P from './cws-proto.mjs?v=2.3.1';
 /* THE 8-BIT AVATARS (21 Nov 2026): the set, its picker and the stored picture (cws-avatars.mjs), and the
    alias maker the dice uses (cws-names.mjs). */
-import * as AV from './cws-avatars.mjs?v=2.3.0-avatar';
-import { pick as pickName } from './cws-names.mjs?v=2.3.0-avatar';
+import * as AV from './cws-avatars.mjs?v=2.3.1';
+import { pick as pickName } from './cws-names.mjs?v=2.3.1';
 
 const SUPPORTED = !!(globalThis.crypto && crypto.subtle && window.isSecureContext && window.RTCPeerConnection && window.WebSocket && window.indexedDB);
 
@@ -1876,10 +1876,17 @@ function paintAvatar(el) {
     const bg = 'url("' + url + '")';
     if (el.style.backgroundImage !== bg) el.style.backgroundImage = bg;
     if (el.firstChild) el.textContent = '';   // the lettered circle's letter or the person outline
+    el.__cwFace = '';
     return;
   }
-  el.classList.remove('cw-av8');
-  el.style.backgroundImage = '';
+  /* Written only when it changes (28 Nov 2026): the person outline was put in again on every call,
+     that change woke watchMe's watcher, which called this again on the next frame: a redraw and a forced
+     layout every frame, for as long as the page was open. */
+  if (el.classList.contains('cw-av8')) el.classList.remove('cw-av8');
+  if (el.style.backgroundImage) el.style.backgroundImage = '';
+  const face = ch ? 'c:' + ch.toUpperCase() : 'person';
+  if (el.__cwFace === face && el.firstChild) return;
+  el.__cwFace = face;
   if (ch) el.textContent = ch.toUpperCase(); else el.innerHTML = PERSON_SVG;
 }
 function meStyles() {
@@ -1938,7 +1945,18 @@ function watchMe() {
   const later = () => { if (!soon) soon = requestAnimationFrame(() => { soon = 0; placeMe(); }); };
   window.addEventListener('resize', later);
   setInterval(placeMe, 1500);   // the mark moves when emby.js fits it (redraws, resizes, every 3 s)
-  try { new MutationObserver(later).observe(document.body, { childList: true, subtree: true }); } catch (e) {}
+  /* Only a change at the search bar's mark, or one that brings a new bar, places the button again
+     (28 Nov 2026): every tile, clock and widget written anywhere on the page did, each frame while the wall loads. */
+  const near = recs => {
+    const brand = document.getElementById('video-brand'), box = brand && brand.parentNode;
+    if (!box || !box.isConnected || !document.getElementById('cw-me')) return true;
+    for (const r of recs) {
+      if (box.contains(r.target)) return true;
+      for (const n of r.addedNodes) if (n.nodeType === 1 && n.contains(box)) return true;
+    }
+    return false;
+  };
+  try { new MutationObserver(recs => { if (near(recs)) later(); }).observe(document.body, { childList: true, subtree: true }); } catch (e) {}
   later();
 }
 function meSectionHtml() {

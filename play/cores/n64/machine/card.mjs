@@ -293,11 +293,14 @@ export class Card {
     const part = (o, n) => new Uint32Array(buf, deskAt + 4 * o, n);
     const dispatches = h[2], reaches = h[3], staged = h[4], serial = h[1];
     const dev = this.device, q = dev.queue;
-    // (A view of a shared memory is taken as it is where the browser's queue takes one; where it does not, a copy is.)
+    // (A view of a shared memory is taken as it is where the browser's queue takes one; where it does not, it is copied
+    // into one room of this worker's own, reused, which the queue copies at once.)
     const send = (buffer, at, view) => {
       if (!view.length) return;
       if (this.sharedViews !== false) { try { q.writeBuffer(buffer, at, view); this.sharedViews = true; return; } catch (e) { if (this.sharedViews) throw e; this.sharedViews = false; } }
-      q.writeBuffer(buffer, at, view.slice());
+      if (!this.staging || this.staging.length < view.length) this.staging = new Uint32Array(roomFor(view.length));
+      this.staging.set(view);
+      q.writeBuffer(buffer, at, this.staging, 0, view.length);
     };
     const put = (name, view) => { const b = this.buffer(name, view.length); send(b, 0, view); return b; };
     const ram = this.buffer("ram", h[10] + 1, GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST | GPUBufferUsage.COPY_SRC);

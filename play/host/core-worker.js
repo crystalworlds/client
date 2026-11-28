@@ -71,6 +71,10 @@ function mirror() {
      slow-game notice reads these from each frame's mirror. Absent on every other core. */
   try { m.fps = core.info && core.info.fieldsPerSecond; } catch (_) {}
   try { m.engine = (core.info && core.info.engine) || null; } catch (_) {}
+  /* The Performance check (28 Nov 2026): the Performance engine's picture check, when the module gives it (core.info.fastNoPicture,
+     core.info.picturesDrawn); the play window's "not ready for Performance" notice reads them. Absent: nothing sent. */
+  try { if (core.info && typeof core.info.fastNoPicture === 'boolean') m.fastNoPicture = core.info.fastNoPicture; } catch (_) {}
+  try { if (core.info && typeof core.info.picturesDrawn === 'number') m.picturesDrawn = core.info.picturesDrawn; } catch (_) {}
   try { m.timed = !!core.timedInput; } catch (_) {}
   try { if (core.ext && core.ext.bootGate) m.ready = !!core.ext.bootGate.ready(); } catch (_) {}
   try {

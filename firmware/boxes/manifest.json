@@ -379,6 +379,27 @@
    "triangles": 132,
    "bytes": 9204,
    "sha256": "1218165c8174565f9f488967a1a9de03915014b9690cdf8bf1180638cde56499"
+  },
+  "n64dd": {
+   "file": "box-n64dd.glb",
+   "label": "Nintendo 64DD disk box (Japan, card, landscape; 26 Nov 2026: shape from the box scans, size from collector and shop measurements)",
+   "kind": "card",
+   "size_mm": [
+    135.5,
+    117,
+    24.5
+   ],
+   "front_art_mm": [
+    135.207,
+    116.707
+   ],
+   "spine_art_mm": [
+    24.207,
+    116.707
+   ],
+   "triangles": 132,
+   "bytes": 9200,
+   "sha256": "555c6e6f88c40635be3bc573b05d51dc6d15ed4dae0803886ef03beda6bc5507"
   }
  },
  "pick": {
@@ -413,7 +434,8 @@
   "n64": {
    "west": "n64-west",
    "east": "n64-japan"
-  }
+  },
+  "n64dd": "n64dd"
  },
  "east": [
   "Japan",

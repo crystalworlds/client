@@ -1,0 +1,6 @@
+{
+  "about": "Games proven to play on the N64's Performance engine (play/host/host.mjs, the Performance check). Used until play/cores/n64/fast-ok.json arrives with the module, which then takes its place. Tile ids or SHA-256s.",
+  "games": [
+    { "id": "n64-x17ce077343c6", "sha256": "17ce077343c6133f8c9f2d6d6d9a4ab62c8cd2aa57c40aea1f490b4c8bb21d91", "title": "Super Mario 64 (USA)" }
+  ]
+}

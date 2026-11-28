@@ -148,12 +148,21 @@
   #hostFooter .chip.silent { color:var(--cw-bar-warn,#e0a800); border-color:var(--cw-bar-host-warn-deep,#4a3d1e); }
   #hostFooter button { background:none; border:1px solid var(--line); color:var(--dim); border-radius:9px; padding:1px 8px; font:inherit; cursor:pointer; margin-left:auto; }
   #hostFooter button[aria-expanded="true"] { color:var(--ink); border-color:var(--cw-bar-host-line-on,#3a404a); }
-  /* Under the bar's menus (95) so the More menu's "Status and log" item stays reachable to close it (bug, 2026-10-15). */
-  #hostLog { position:absolute; left:0; right:0; bottom:0; z-index:85; max-height:min(40vh, 320px); overflow:auto;
-    margin:0; padding:8px 14px; box-sizing:border-box; background:rgba(10,12,15,.94); border-top:1px solid var(--line);
-    font:11px/1.45 ui-monospace,SFMono-Regular,Consolas,monospace; color:var(--dim); white-space:pre-wrap; }
+  /* THE LOG ON A PHONE (27 Nov 2026, play/host/log-drawer.mjs): the text over the screen, see-through and
+     click-through, so it never blocks a control; shown only while the game plays. Over the picture (60), under the
+     on-screen controls (70) and the bar (90). On a desk the Log is a drawer from the right (log-drawer.mjs).
+     The text sits at the foot of the screen, the newest line last, so it is less often over the game's picture
+     (the owner, 27 Nov 2026); the messages keep their newest lines and take at most about a third of the screen. */
+  #hostLog { position:fixed; inset:0; z-index:65; pointer-events:none; display:flex; flex-direction:column; justify-content:flex-end; gap:6px;
+    margin:0; padding:var(--hl-top, 8px) max(10px, env(safe-area-inset-right, 0px)) max(10px, env(safe-area-inset-bottom, 0px)) max(10px, env(safe-area-inset-left, 0px));
+    box-sizing:border-box; background:linear-gradient(to top, rgba(0,0,0,.34), rgba(0,0,0,0) 50%); color:#f2f4f7; overflow:hidden;
+    font:10.5px/1.4 ui-monospace,SFMono-Regular,Consolas,monospace; white-space:pre-wrap; word-break:break-word;
+    text-shadow:0 1px 2px #000, 0 0 3px #000, 0 0 1px #000; user-select:none; -webkit-user-select:none; }
+  #hostLog * { pointer-events:none; }
+  #hostLog .hl-status { flex:0 0 auto; color:#fff; }
+  #hostLog .hl-lines { flex:0 1 auto; min-height:0; max-height:32vh; overflow:hidden; color:#dfe3ea; display:flex; flex-direction:column; justify-content:flex-end; }
   #hostLog[hidden] { display:none; }
-  body.cb-full #hostFooter, body.cb-full #hostLog { display:none; }
+  body.cb-full #hostFooter { display:none; }   /* the Log's text shows in full screen too (28 Nov 2026) */
   /* Small screens: no status line during play; the game gets the room (2026-10-14).
      Measured on this frame's own size. The status and the log stay one item away in the
      bar ("Status and log"), which a large screen does not need. */
@@ -222,7 +231,7 @@
   <div id="pausedBadge" aria-hidden="true"><span>PAUSED</span></div>
   <div id="rewindHud" aria-hidden="true">◄◄ REW</div>
   <div id="speedHud" aria-hidden="true"></div>
-  <pre id="hostLog" hidden aria-label="Log"></pre>
+  <div id="hostLog" hidden aria-label="Log"></div>
   <div id="msg" hidden><div class="m-card"><h2 id="msgTitle"></h2><p id="msgBody"></p><button type="button" id="msgOpen" hidden>Choose a file…</button><div id="msgFw" hidden></div><div id="msgRecent" hidden><p class="m-sub">Opened on this device before:</p><ul></ul><button type="button" id="msgForget">Forget this list</button></div></div></div>
   <div id="startScreen" hidden role="button" tabindex="0" aria-label="Start sound">
     <div class="ss-card">
@@ -246,16 +255,16 @@
 <script>/* Every key physically held, seen before any other listener (the Control Bar and play-keys.js take
    the keyboard while a panel is open): the Keys diagram lights from it (input.mjs litSet). Codes only. */
 (function(){var s=window.__cwRawKeys=new Set();addEventListener('keydown',function(e){s.add(e.code);},true);addEventListener('keyup',function(e){s.delete(e.code);},true);addEventListener('blur',function(){s.clear();});})();</script>
-<script src="../shared/select-list.js?v=2.3.0"></script>
-<script src="../../firmware/site/sha.js?v=2.3.0"></script>
-<script src="../../firmware/repairs/alias.js?v=2.3.0"></script>
-<script src="../../firmware/site/repairs.js?v=2.3.0"></script>
-<script src="../../firmware/site/unsupported.js?v=2.3.0"></script>
-<script src="./cw-audio.js?v=2.3.0"></script>
-<script src="../play-keys.js?v=2.3.0"></script>
-<script src="../shared/overlay.js?v=2.3.0-overlay"></script>
-<script src="../play-pill.js?v=2.3.0"></script>
-<script src="../shared/control-bar.js?v=2.3.0-overlay"></script>
-<script type="module" src="./host.mjs?v=2.3.0-overlay"></script>
+<script src="../shared/select-list.js?v=2.3.1"></script>
+<script src="../../firmware/site/sha.js?v=2.3.1"></script>
+<script src="../../firmware/repairs/alias.js?v=2.3.1"></script>
+<script src="../../firmware/site/repairs.js?v=2.3.1"></script>
+<script src="../../firmware/site/unsupported.js?v=2.3.1"></script>
+<script src="./cw-audio.js?v=2.3.1"></script>
+<script src="../play-keys.js?v=2.3.1"></script>
+<script src="../shared/overlay.js?v=2.3.1-presslit2"></script>
+<script src="../play-pill.js?v=2.3.1"></script>
+<script src="../shared/control-bar.js?v=2.3.1-gbslow"></script>
+<script type="module" src="./host.mjs?v=2.3.1-autosave3"></script>
 </body>
 </html>

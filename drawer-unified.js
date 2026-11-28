@@ -256,6 +256,9 @@
     /* The Nintendo 64 (22 Nov 2026): named by the tile id, as the Sega art; 2D covers only (no 3D bucket). */
     n64:    { '2d': 'https://pub-84001b5c96714c34898dbe219cfe5055.r2.dev' /* n64-covers-2d */, '3d': '' },
     snes:   { '2d': 'https://pub-fb9d36bc6e4444f9a39418933369b83f.r2.dev' /* snes-covers-2d (23 Nov 2026) */, '3d': '' },
+    /* The 64DD (26 Nov 2026: its own system on disk and in R2, as the Disk System): a disk's art is in the 64DD's own
+       buckets, under the same n64-x names (artBucket below picks them for a disk; N64 cartridges keep n64). */
+    n64dd:  { '2d': 'https://pub-48c8443d1dd844279db16c2fae1f52ef.r2.dev' /* 64dd-covers-2d */, '3d': '' },
   };
   /* GAME MAPS (2026-10-23): bucket site-images, maps/<shelf>/<cover key>-map.jpg (Game Boy:
      the cartridge's SHA-1, as its covers). NO LIST: the drawer asks directly; a 404 means no map. */
@@ -297,7 +300,7 @@
      runs cheats (the others join when their cheat build is installed), so the drawer never offers
      what the player cannot run. A 404 shows nothing. */
   const CHEAT_SYSTEMS = new Set(['gnw', 'nes', 'gb', 'atari', 'pm']);   // NES, Game Boy and Atari cheat builds installed 28 Oct 2026; Pokemon mini (our own cheats, served core unchanged) 28 Oct
-  const CHEATS_MJS = './play/host/cheats.mjs?v=2.3.0-snessite';
+  const CHEATS_MJS = './play/host/cheats.mjs?v=2.3.1-ddmove';
   async function cheatPlaces(d, p) {
     if (p === PROFILES.gb) {
       const sha = await gbSha1(d); if (!sha) return [];
@@ -310,7 +313,7 @@
     }
     if (p === PROFILES.atari) {
       const id = atariArtId(d); if (!id) return [];
-      const bucket = { a2600: 'atari2600', a5200: 'atari5200', a7800: 'atari7800', alynx: 'atarilynx', sg1000: 'sg1000', sms: 'sms', gg: 'gg', n64: 'n64', snes: 'snes' }[artShelf(id)];   // Sega: 20 Nov 2026; n64-cheats: 22 Nov 2026
+      const bucket = { a2600: 'atari2600', a5200: 'atari5200', a7800: 'atari7800', alynx: 'atarilynx', sg1000: 'sg1000', sms: 'sms', gg: 'gg', n64: 'n64', snes: 'snes', n64dd: 'n64dd' }[artBucket(d, id)];   // Sega: 20 Nov 2026; n64-cheats: 22 Nov 2026; 64dd-cheats: 26 Nov 2026
       return bucket ? [{ bucket, key: id }] : [];
     }
     if (p.kind === 'unit' && (g('GNW_EMULATED_GAMES') || {})[d.id]) return [{ bucket: 'gnw', key: d.id }];
@@ -382,7 +385,7 @@
       const id = nesCoverId(d), ownShelf = d.nesConsole || 'nes';
       for (const s of [ownShelf, 'nes', 'famicom', 'fds']) { const b = COVERS[s] && COVERS[s][mode]; if (b && !out.includes(b + '/' + id + '.png')) out.push(b + '/' + id + '.png'); }
     } else if (p === PROFILES.atari) {
-      const id = atariArtId(d), b = id && COVERS[artShelf(id)] && COVERS[artShelf(id)][mode];
+      const id = atariArtId(d), b = id && COVERS[artBucket(d, id)] && COVERS[artBucket(d, id)][mode];
       if (b) out.push(b + '/' + id + '.png');
     }
     /* THE LAST SOURCE (21 Oct): the system's generic box, generic.png in its 2D bucket, as
@@ -395,7 +398,7 @@
     if (p === PROFILES.pm) return 'pm';
     if (p === PROFILES.gb) return (d.series === 'game-boy-color' || d.system === 'gbc') ? 'gbc' : 'gb';
     if (p === PROFILES.nes) return d.nesConsole || 'nes';
-    if (p === PROFILES.atari) { const id = atariArtId(d); return id ? artShelf(id) : null; }
+    if (p === PROFILES.atari) { const id = atariArtId(d); return id ? artBucket(d, id) : null; }
     return null;
   }
   function LEX_BA3D() { return typeof BOX_ART_3D_IMAGES !== 'undefined' ? BOX_ART_3D_IMAGES : undefined; }   // eslint-disable-line no-undef
@@ -422,6 +425,7 @@
     gg: 'https://pub-47024a14b8f2459294088d81666b0df9.r2.dev',     // gg-marquee (2026-11-20)
     n64: 'https://pub-a9ffa893b42944859b07bd2747d85eb0.r2.dev',    // n64-marquee (2026-11-22)
     snes: 'https://pub-f69c69f498794038a9f3fe1a3931dea0.r2.dev',   // snes-marquee (2026-11-23)
+    n64dd: 'https://pub-b185642ce5334704bce9242e825c7c0d.r2.dev',  // 64dd-marquee (2026-11-26: the 64DD's disks)
   };
   /* Atari art (atari-art.py) is named by the tile's clip id: the variant group's
      representative (atarivideo.js clipId). The id's prefix (a2600, a5200, a7800, alynx) picks
@@ -430,6 +434,9 @@
      (variants.js), its prefixes sg1000, sms, gg. */
   const SEGA8_TABLE = { sg1000: 'sg1000', sms: 'mastersystem', gg: 'gamegear', n64: 'n64', snes: 'snes' };   // snes: 23 Nov 2026   // the Nintendo 64's table is n64 (22 Nov 2026)
   const artShelf = id => (/^([a-z0-9]+)-x[0-9a-f]{12}$/.exec(id || '') || [])[1] || null;   // the id's prefix: picks the buckets
+  /* The buckets for this game (26 Nov 2026): a 64DD disk (index.html n64Disk) keeps its n64-x name but its art is in the
+     64DD's own buckets (n64dd), as the Disk System's is in fds; every other game, its id's prefix. */
+  const artBucket = (d, id) => { const s = artShelf(id); return s === 'n64' && d && d.n64Disk ? 'n64dd' : s; };
   function atariArtId(d) {
     const own = String(d && d.id || '');
     const seg = /^(sg1000|sms|gg|n64|snes)-x[0-9a-f]{12}$/.exec(own);
@@ -448,7 +455,7 @@
     }
     if (p === PROFILES.nes) return [MARQUEE.nes + '/' + nesCoverId(d) + '.png'];
     /* ?v= (28 Oct): the 2600, 5200, 7800 and Lynx marquees were replaced under the same names; the tag keeps a browser from showing a cached old logo. */
-    if (p === PROFILES.atari) { const id = atariArtId(d), b = id && MARQUEE[artShelf(id)]; return b ? [b + '/' + id + '.png' + (/^a(2600|5200|7800|lynx)-/.test(id) ? '?v=20261028' : '')] : []; }
+    if (p === PROFILES.atari) { const id = atariArtId(d), b = id && MARQUEE[artBucket(d, id)]; return b ? [b + '/' + id + '.png' + (/^a(2600|5200|7800|lynx)-/.test(id) ? '?v=20261028' : '')] : []; }
     return [];
   }
   function fillMarquee(modal, d, p) {
@@ -808,6 +815,7 @@
     gg: 'https://pub-ec8fd806c23d4ffa8f5deb8612cdbf5f.r2.dev',      // gg-covers-spine
     n64: 'https://pub-ee58826d4efe4327b1071cd878b7a97c.r2.dev',     // n64-covers-spine (22 Nov 2026)
     snes: 'https://pub-bfd5b0e0df6b47c8afacb7387a15d3b2.r2.dev',    // snes-covers-spine (23 Nov 2026)
+    n64dd: 'https://pub-a7f40a791b9a43ac8bfb25fd2f0c51a8.r2.dev',   // 64dd-covers-spine (26 Nov 2026: the 64DD's disks)
   };
   async function spineUrls(d, p) {
     if (p === PROFILES.gb) {
@@ -820,7 +828,7 @@
       for (const s of [own, 'nes', 'famicom', 'fds']) { const u = SPINE_BUCKETS[s] && SPINE_BUCKETS[s] + '/' + id + '.png'; if (u && !out.includes(u)) out.push(u); }
       return out;
     }
-    if (p === PROFILES.atari) { const id = atariArtId(d), b = id && SPINE_BUCKETS[artShelf(id)]; return b ? [b + '/' + id + '.png'] : []; }
+    if (p === PROFILES.atari) { const id = atariArtId(d), b = id && SPINE_BUCKETS[artBucket(d, id)]; return b ? [b + '/' + id + '.png'] : []; }
     if (p === PROFILES.pm) return [SPINE_BUCKETS.pm + '/' + (d.pmVariantOf || d.id) + '.png'];
     return [];
   }
@@ -1092,7 +1100,7 @@
             ${date ? `<span class="pill">${esc(date)}</span>` : '<span class="pill" data-ud-fill="date" style="display:none"></span>'}
             ${playButton(d, p)}
             ${manualButton(d)}
-            ${(window.CwMyGames && window.CwMyGames.favButtonHTML(d)) || ''}
+            <span class="ud-icons">${(window.CwMyGames && window.CwMyGames.favButtonHTML(d)) || ''}</span>
           </div>
           ${previewLine(d)}
           <div class="drawer-title-row">
@@ -1194,6 +1202,7 @@
     fillMarquee(modal, d, p);
     fillCheats(modal, d, p);
     fillResume(modal, d);
+    fillRemove(modal, d);
     fillUnknown(modal, d);
     if (window.CwRA) { try { window.CwRA.fillDrawer(modal, d); } catch (_) {} }   // RetroAchievements, read only (21 Nov 2026)
     call('probeModalImage');
@@ -1229,6 +1238,60 @@
       if (rec.ts) try { b.title = 'Resume from the auto save of ' + new Date(rec.ts).toLocaleString(undefined, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }); } catch (_) {}
     }).catch(() => {});
   }
+  /* REMOVE FROM THIS DEVICE (29 Nov 2026): a trash button right of Save in this browser (left of the heart when
+     that button is not there), shown only when this game's own file is kept in this browser by the content pack
+     (Settings, Media and content; firmware/site/content_pack.js holds). It asks first with the site's own dialog,
+     then takes only that game's file out of the stored pack (remove) and asks every game list again, as opening or
+     closing a pack does: the tile goes unless a game server or the site's own lists still give the game. Saves,
+     My games and the game servers' games are never touched. Kiosk mode locks it (hidden, and refused if pressed). */
+  const TRASH_SVG = '<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M4 7h16"/><path d="M10 11v6M14 11v6"/><path d="M6 7l1 12.2A2 2 0 0 0 9 21h6a2 2 0 0 0 2-1.8L18 7"/><path d="M9 7V4.5A1.5 1.5 0 0 1 10.5 3h3A1.5 1.5 0 0 1 15 4.5V7"/></svg>';
+  const REMOVE_LABEL = 'Remove from this device';
+  const kioskOn = () => { try { return !!(window.CwKiosk && window.CwKiosk.isOn()); } catch (_) { return false; } };
+  const packHolds = id => { try { const P = window.__GNW_PACK; return !!(P && P.holds && P.holds(id)); } catch (_) { return false; } };
+  function fillRemove(modal, d) {
+    const P = window.__GNW_PACK;
+    if (!P || typeof P.holds !== 'function') return;
+    Promise.resolve(P.ready).then(() => {
+      if (modal.dataset.udId !== d.id || !modal.isConnected || !packHolds(d.id)) return;
+      const box = modal.querySelector('.device-modal-body .pill-row .ud-icons');
+      if (!box || box.querySelector('.ud-trash')) return;
+      const b = document.createElement('button');
+      b.type = 'button'; b.className = 'ud-trash'; b.dataset.udRemove = d.id;
+      b.title = REMOVE_LABEL; b.setAttribute('aria-label', REMOVE_LABEL); b.innerHTML = TRASH_SVG;
+      const save = box.querySelector('.mg-savepill');
+      box.insertBefore(b, save ? save.nextSibling : box.firstChild);
+    }).catch(() => {});
+  }
+  let _removing = false;
+  async function removeFromDevice(id) {
+    if (kioskOn()) { try { if (window.cwNotify) window.cwNotify('Locked while kiosk mode is on.', { id: 'cw-kiosk', kind: 'info', duration: 4000 }); } catch (_) {} return; }
+    const P = window.__GNW_PACK;
+    if (_removing || !P || typeof P.remove !== 'function' || !packHolds(id)) return;
+    const d0 = (g('ALL_DEVICES') || []).find(x => x.id === id), title = (d0 && d0.name) || 'this game';
+    if (!fn('confirmModal')) return;
+    const yes = await call('confirmModal', { sub: REMOVE_LABEL, title: 'Remove ' + title + ' from this device?', body: 'Your saves stay.', confirmLabel: 'Remove', danger: true });
+    if (!yes || kioskOn()) return;
+    _removing = true;
+    try {
+      if (!(await P.remove(id))) return;
+      if (fn('reloadAllGameContent')) await call('reloadAllGameContent');
+      const modal = document.getElementById('device-modal');
+      if (modal && modal.dataset.udId === id) {
+        const d = (g('ALL_DEVICES') || []).find(x => x.id === id);
+        if (d) open(d, { refresh: true });   // still given by a game server or the site's own lists: the drawer stays, without the button
+        else call('closeOverlay', 'device-overlay');
+      }
+      call('toast', 'Removed ' + title + ' from this device.', 'success');
+    } catch (e) { console.warn('[drawer] remove', e); }
+    finally { _removing = false; }
+  }
+  document.addEventListener('click', e => {
+    const b = e.target && e.target.closest && e.target.closest('#device-modal .ud-trash[data-ud-remove]');
+    if (!b) return;
+    e.preventDefault();
+    removeFromDevice(b.dataset.udRemove);
+  });
+
   /* A GAME WE HAVE NOT TESTED (9 Nov 2026: visitors can email us what the file is and
      where they found it; we never ask for the file, and the notice says nothing about sending it). A file whose fingerprint
      no table holds (emby.js cwUnknownGame) shows its type's pill (Unknown since 10 Nov; a Pokemon mini file named as
@@ -1353,6 +1416,32 @@
       #device-modal .device-modal-body .pill-row .resume-play:hover,
       #device-modal .device-modal-body .pill-row .resume-play:focus-visible { background: rgba(93,200,240,.16); transform: translateY(-1px); }
       #device-modal .device-modal-body .pill-row .resume-play svg { display: block; }
+      /* The icon buttons right of Manual (29 Nov 2026): Save in this browser, Remove from this device and the heart,
+         in one group. Wide screens: the group is not a box of its own (display: contents), so each button sits in the
+         row as before. Small screens: the group takes a line of its own under the row, its buttons on the right, so
+         the heart never wraps alone. */
+      #device-modal .device-modal-body .pill-row .ud-icons { display: contents; }
+      #device-modal .device-modal-body .pill-row .ud-icons:empty { display: none; }
+      #device-modal .device-modal-body .pill-row .ud-icons > * { margin-left: 8px; }
+      #device-modal .device-modal-body .pill-row .ud-icons > :first-child { margin-left: auto; }
+      #device-modal .device-modal-body .pill-row .play-now + .ud-icons > :first-child,
+      #device-modal .device-modal-body .pill-row .manual-btn + .ud-icons > :first-child { margin-left: 8px; }
+      @media (max-width: 760px) {
+        #device-modal .device-modal-body .pill-row .ud-icons { display: flex; flex: 1 0 100%; justify-content: flex-end; align-items: center; gap: 8px; }
+        #device-modal .device-modal-body .pill-row .ud-icons > *,
+        #device-modal .device-modal-body .pill-row .play-now + .ud-icons > :first-child,
+        #device-modal .device-modal-body .pill-row .manual-btn + .ud-icons > :first-child { margin-left: 0; }
+      }
+      /* Remove from this device: the heart's round shape and focus ring, in the site's warning red. */
+      #device-modal .device-modal-body .pill-row .ud-trash { width: 36px; height: 36px; padding: 0; border-radius: 999px; display: inline-flex; align-items: center; justify-content: center; flex: 0 0 auto;
+        background: rgba(255,255,255,.04); border: 1px solid var(--line); color: #ff8a8a; cursor: pointer; transition: all .15s; font: inherit; }
+      :root[data-theme="light"] #device-modal .device-modal-body .pill-row .ud-trash { color: #a8231b; background: #fff; border-color: rgba(0,0,0,.18); }
+      #device-modal .device-modal-body .pill-row .ud-trash svg { width: 18px; height: 18px; display: block; }
+      #device-modal .device-modal-body .pill-row .ud-trash svg path { fill: none; stroke: currentColor; stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+      #device-modal .device-modal-body .pill-row .ud-trash:hover,
+      #device-modal .device-modal-body .pill-row .ud-trash:focus-visible { outline: none; border-color: currentColor; box-shadow: 0 0 0 2px rgba(240,80,80,.45); transform: translateY(-1px); }
+      #device-modal .device-modal-body .pill-row .ud-trash:active { transform: translateY(0) scale(.94); }
+      html.cw-kiosk #device-modal .ud-trash { display: none !important; }
       #device-modal.ud-drawer .ud-thumb { padding: 0; margin: 0; font: inherit; color: inherit; -webkit-appearance: none; appearance: none; width: 100%; }
       #device-modal.ud-drawer .ud-thumb.ud-contain { background-size: contain; background-repeat: no-repeat; }
       #device-modal.ud-drawer .ud-thumb:focus-visible { outline: none; }

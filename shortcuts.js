@@ -848,11 +848,16 @@
       { kb: ['Enter'], pad: ['Pad:A'], label: 'Show only the highlighted console' },
       { kb: ['Enter'], pad: ['Pad:A'], hold: true, label: 'Add or remove a console and keep the others (or Ctrl and click)' },
     ] },
-    { id: 'filter', title: 'Filter', line: 'The Filter button right of the search box opens one panel: the order of the games and films, the kinds of game, the film choices (with a media server), Jump to A to Z, and the display. Under the search line a chip names each choice that is on; press a chip to take it off, or Clear all.', rows: [
+    { id: 'jump', title: 'Jump to', line: 'The Jump to tab on the right edge of the screen, just above the Systems tab, follows the order of the wall: letters when it is sorted by name, years by release date or date added, bands by rating or time played. Pick one and the wall goes to the first tile of it. With Shuffle there is nothing to jump to, so the tab hides.', rows: [
+      { kb: ['ArrowUp'], pad: ['Pad:D-pad'], label: 'Reach the Jump to tab: Up from the Systems tab' },
+      { kb: ['Enter'], pad: ['Pad:A'], label: 'Open the choices, or jump to the highlighted one' },
+      { ids: ['back'], label: 'Close the choices, back on the Jump to tab' },
+    ] },
+    { id: 'filter', title: 'Filter', line: 'The Filter button right of the search box opens one panel: the order of the games and films, the kinds of game, the film choices (with a media server) and the Continue row switch. Left of it, the Live devices and Box art buttons change how the wall looks. Under the search line a chip names each choice that is on; press a chip to take it off, or Clear all.', rows: [
       { ids: ['media.filter', 'pad.filter'], label: 'Open or close Filter', short: 'Filter' },
       { kb: ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'], pad: ['Pad:D-pad'], label: 'Move to the choice above, below or beside' },
       { kb: ['Enter'], pad: ['Pad:A'], label: 'Tick or untick the highlighted choice' },
-      { pad: ['Pad:LB', 'Pad:RB'], label: 'On a phone: the next or previous tab (Order, Games, Films, Display)' },
+      { pad: ['Pad:LB', 'Pad:RB'], label: 'On a phone: the next or previous tab (Order, Games, My games, Films)' },
       { ids: ['back'], label: 'Close it, back on the Filter button' },
     ] },
     { id: 'switcher', title: 'System Switcher', line: 'Change which console fills the wall without opening the Systems menu.',
@@ -1382,7 +1387,7 @@
     /* F: the Filter panel beside the search box (20 Nov 2026: "F on the keyboard opens Filter";
        F was free on the content page; the film player keeps F for full screen). Not while typing,
        nor under a layer or the System Switcher. Again, it closes. */
-    F.register('media.filter', { label: 'Filter: open or close it (order, kinds of game, film choices, display)', group: M, keys: ['F'], keywords: 'filter sort order kinds homebrew demos unwatched genre decade', run: () => {
+    F.register('media.filter', { label: 'Filter: open or close it (order, kinds of game, film choices)', group: M, keys: ['F'], keywords: 'filter sort order kinds homebrew demos unwatched genre decade', run: () => {
       if (!onMedia() || topEl() || isField(document.activeElement)) return false;
       try { if (window.GnwSwitcher && window.GnwSwitcher.isOpen()) return false; } catch (_) {}
       if (fmOn()) setFocusMode(false, { quiet: true });

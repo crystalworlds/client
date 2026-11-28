@@ -186,7 +186,10 @@
       else top = Math.max(16, Math.round(innerHeight - 16 - hh));
     }
     let right = edge;
-    const tab = vis(document.querySelector('.vg-tab'));
+    /* Both tabs on the right edge (28 Nov 2026: the Jump to tab sits just above the Systems tab): one column. */
+    let tab = vis(document.querySelector('.vg-tab'));
+    const jt = vis(document.querySelector('.vj-tab'));
+    if (jt && jt.left > innerWidth / 2) tab = tab && tab.left > innerWidth / 2 ? { left: Math.min(tab.left, jt.left), top: Math.min(tab.top, jt.top), bottom: Math.max(tab.bottom, jt.bottom) } : jt;
     if (tab && tab.left > innerWidth / 2) {
       host.style.setProperty('--cwn-top', top + 'px');
       host.style.setProperty('--cwn-right', edge + 'px');

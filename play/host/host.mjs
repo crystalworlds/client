@@ -17,11 +17,12 @@
  * SOUND: only through the Sink lent by CwPlayAudio, only while this window is open.
  */
 import { manifestProblems, coreProblems, VirtualClock, CoreError } from './core-api.mjs';
-import { Presenter } from './present.mjs?v=2.3.0-n64modeb3';   // HOST MODULES: bump this tag (and present.mjs's own) when one changes
-import { Input, keyLabel } from './input.mjs?v=2.3.0-snespad';
-import * as S from './saves.mjs?v=2.3.0';
-import * as E from './save-envelope.mjs?v=2.3.0';
-import { Cheats } from './cheats.mjs?v=2.3.0-snessite';
+import { Presenter } from './present.mjs?v=2.3.1-prepush2';   // HOST MODULES: bump this tag (and present.mjs's own) when one changes
+import { Input, keyLabel } from './input.mjs?v=2.3.1';
+import * as S from './saves.mjs?v=2.3.1';
+import * as E from './save-envelope.mjs?v=2.3.1';
+import { Cheats } from './cheats.mjs?v=2.3.1-ddmove';
+import { createLog } from './log-drawer.mjs?v=2.3.1-autosave2';   // the Log: a drawer on a desk, see-through text on a phone (27 Nov 2026)
 import { API as CORE_API } from './core-api.mjs';
 
 const BUILD = '20261014-host1';
@@ -41,7 +42,7 @@ const $ = id => document.getElementById(id);
    the relay its old page used, which the site already answers. */
 const REGISTRY = {
   gb: {
-    core: '../cores/gb/core.mjs?v=2.3.0', art: '../cores/gb/art.mjs?v=2.3.0',
+    core: '../cores/gb/core.mjs?v=2.3.1', art: '../cores/gb/art.mjs?v=2.3.1',
     relay: { ask: 'gbNeedCart', answer: 'gbCart', game: g => 'gb-' + g, firmware: { dmg: 'bios', cgb: 'biosCgb' } },
     deviceId: g => 'gb-' + g, padSys: 'gb', slots: 20,
   },
@@ -52,27 +53,27 @@ const REGISTRY = {
   },
   /* P1 (Pokemon mini, Phase 2, 2026-10-14). */
   pm: {
-    core: '../cores/pm/core.mjs', art: '../cores/pm/art.mjs',
+    core: '../cores/pm/core.mjs', art: '../cores/pm/art.mjs?v=2.3.1-prepush2',
     relay: null,                                   // the one relay only (play/host/site-relay.js 'pm')
     deviceId: g => g, padSys: 'pm', slots: 20,
   },
   /* Game & Watch (Phase 5, the G&W migration, 2026-10-14): the classic units. The game is
      the site's device id (silver-ball); the one relay answers with its program and melody. */
   gnw: {
-    core: '../cores/gnw/core.mjs?v=2.3.0', art: '../cores/gnw/art.mjs?v=2.3.0',
+    core: '../cores/gnw/core.mjs?v=2.3.1', art: '../cores/gnw/art.mjs?v=2.3.1',
     relay: null,
     deviceId: g => g, padSys: 'gnw', slots: 20,
   },
   /* H1 (Tetris Jr. and the colour units, Phase 5, 2026-10-14). Tetris Jr. is the one
      built-in game: no file is asked for (manifest.files.game.builtIn, H2). */
   tetrisjr: {
-    core: '../cores/tetrisjr/core.mjs?v=2.3.0', art: '../cores/tetrisjr/art.mjs?v=2.3.0',
+    core: '../cores/tetrisjr/core.mjs?v=2.3.1', art: '../cores/tetrisjr/art.mjs?v=2.3.1',
     relay: null, deviceId: g => g, padSys: 'tj', slots: 20,
   },
   /* The two colour units: the game is the unit ('mario' / 'zelda'); its external flash comes
      as the game and its internal flash as firmware '<unit>:internal', through the one relay. */
   tft: {
-    core: '../cores/tft/core.mjs?v=2.3.0', art: '../cores/tft/art.mjs?v=2.3.0',
+    core: '../cores/tft/core.mjs?v=2.3.1', art: '../cores/tft/art.mjs?v=2.3.1',
     relay: null, deviceId: g => ({ mario: 'reissue-super-mario-bros', zelda: 'reissue-zelda' })[g] || g, padSys: 'twin', slots: 20,
   },
 };
@@ -94,7 +95,7 @@ for (const s of ['sg1000', 'sms', 'gg']) REGISTRY[s] = { core: `../cores/sega8/c
    the one relay fetches it in pieces with progress and keeps it in this browser (site-relay.js n64Game), and
    the three start-up programs come by role. The television picture is the site's own (play/cores/n64-art.mjs).
    What is in the controller's slot when a game starts comes from the core's per-hash table (gameDefaults). */
-REGISTRY.n64 = { maxInFlight: 3,   /* 3 again 22 Nov 2026 (main): with everyPicture the old jerk is gone; a worker that is behind no longer idles for the next tick (phone readout: 9 to 11 ms idle a field) */ core: '../cores/n64/core.mjs', art: '../cores/n64-art.mjs?v=2.3.0-n64rumble', relay: null, deviceId: g => g, padSys: 'n64', slots: 20,
+REGISTRY.n64 = { maxInFlight: 3,   /* 3 again 22 Nov 2026 (main): with everyPicture the old jerk is gone; a worker that is behind no longer idles for the next tick (phone readout: 9 to 11 ms idle a field) */ core: '../cores/n64/core.mjs', art: '../cores/n64-art.mjs?v=2.3.1', relay: null, deviceId: g => g, padSys: 'n64', slots: 20,
   gameDefaults: n64GameDefaults, everyPicture: true };
 /* The Super Nintendo (23 Nov 2026): play/cores/snes/, installed with its stamp by WASM_Source/snes/install.mjs. The game is
    the site's device id (snes-x<12 hex>); the game, and a cartridge chip's program image by role, come through the one relay
@@ -105,10 +106,11 @@ REGISTRY.snes = { core: '../cores/snes/core.mjs', art: '../cores/snes/art.mjs', 
    play/cores/<id>/ folder changes (its own sub-imports, e.g. the colour units' compose.mjs,
    carry their own tags inside core.mjs). The Ataris share one module, so one tag. */
 const CORE_V = {
-  gb: '2.2.2-gbmbc30', nes: '2.2.2-neskaraoke', pm: '20261029-pm10-srcrev1', gnw: '20261101-gnw13-gwpad2',
+  gb: '2.3.1-autosave3', nes: '2.2.2-neskaraoke', pm: '2.3.1-autosave3',   // gb, pm: a state taken with the buttons let go, as a load puts it in (29 Nov 2026); were 2.2.2-gbmbc30, 20261029-pm10-srcrev1
+  gnw: '20261101-gnw13-gwpad2',
   tetrisjr: '20261029-tj5-srcrev1', tft: '20261102-tft15-fix6a', atari: '2.2.2-atari9e', sega8: '2.3.0-s8merge',
   snes: '2.3.0-snesfix3',   // batch 2 (Cx4, OBC1, NEC DSPs, ST010/ST011/ST018, bootleg batches 2-3, the DSP1 Tech Demo row; SNESPAD kept), placed 2026-11-25; was 2.3.0-snespad.
-  n64: '2.3.0-n64modeb3',   // site-modeb-3 (b6f50ce: site-push-2's four accurate cores and the Performance engine, Mode B), placed 2026-11-26; was 2.3.0-n64push2.
+  n64: '2.3.1-n64modeb4',   // site-modeb-4 (9a864fd: site-modeb-3's cores; Performance's picture mended; fast-ok.json), placed 2026-11-28; was 2.3.0-n64modeb3.
 };
 const tagged = (p, v) => p + (p.includes('?') ? '&' : '?') + 'v=' + v;
 for (const [s, r] of Object.entries(REGISTRY)) {
@@ -338,19 +340,13 @@ function paintFooter() {
   $('fRing').textContent = `history ${(ringLen() * REW_CAPTURE_MS / 1000).toFixed(1)} s`;   // R1 (Tetris Jr.): the helper ring too (Ataris, colour units)
   $('fCarts').textContent = H.source.game === 'built in' ? 'game: built in' : H.source.game ? `cartridge: from ${H.source.game}` : 'cartridge: …';
   fitFooter();
-  const L = $('hostLog');
-  if (!L.hidden) {
-    // The status itself first: on a small screen the status line is hidden, and this is where it is.
-    const status = ['fMode', 'fSpeed', 'fAudio', 'fCarts', 'fFps', 'fRing'].map(id => $(id) ? $(id).textContent : '').filter(Boolean).join('  ·  ');
-    n64ReadoutAsk();
-    const txt = 'STATUS  ' + status + (n64Readout ? '\n' + n64Readout : '') + '\n\n' + H.log.join('\n');
-    if (L.textContent !== txt) { const end = L.scrollTop + L.clientHeight >= L.scrollHeight - 4; L.textContent = txt; if (end) L.scrollTop = L.scrollHeight; }
-  }
 }
+/* The status itself, for the Log: on a small screen the status line is hidden, and this is where it is. */
+function statusText() { return ['fMode', 'fSpeed', 'fAudio', 'fCarts', 'fFps', 'fRing'].map(id => $(id) ? $(id).textContent : '').filter(Boolean).join('  ·  '); }
 /* THE N64 READOUT (22 Nov 2026): the N64 module's own one-line account of how it is running (the core file, the
    threads at work, fields a second, pictures in time, the worker's time a field), shown under STATUS in the Log,
    on a phone as on a desk. Asked of the module about once a second, and only while the Log is open: nothing is
-   asked when it is closed. */
+   asked when it is closed (log-drawer.mjs asks through readout() only while it is open). */
 let n64Readout = '', n64ReadoutAt = 0, n64ReadoutBusy = false;
 function n64ReadoutAsk() {
   if (SYS !== 'n64' || !ready || !core || !(core.setOptionAsync || core.setOption) || n64ReadoutBusy) return;
@@ -372,11 +368,58 @@ function fitFooter() {
   for (const el of items) { if (f.scrollWidth <= f.clientWidth + 1) break; if (+el.dataset.pri < 9) el.setAttribute('data-off', ''); }
 }
 setInterval(paintFooter, 250);
-function toggleLog(force) {
-  const L = $('hostLog'), on = force === true ? true : force === false ? false : L.hidden;
-  L.hidden = !on; $('btnLog').setAttribute('aria-expanded', on ? 'true' : 'false');
-  paintFooter();
+/* THE LOG (27 Nov 2026): play/host/log-drawer.mjs. On a desk a drawer from the right with live gauges and graphs of
+   what the browser measures; on a phone the text over the whole screen, click-through, only while the game plays.
+   It closes with the play window. These are its figures, read only. */
+let logView = null;
+const smallMq = matchMedia('(max-width: 900px), (max-height: 500px)');   // the status line's own small-screen rule
+function logOf() {
+  if (logView || PREVIEW) return logView;
+  logView = createLog({
+    H, layer: $('hostLog'), clean,
+    win() { try { const fe = embedded ? window.frameElement : null; return fe && fe.closest ? fe.closest('.overlay') : null; } catch (_) { return null; } },
+    small: () => smallMq.matches,
+    full: () => !!(presenter && presenter.full) || document.body.classList.contains('cb-full'),
+    loading: () => !ready,
+    running: () => ready && !holding() && !rewinding,
+    playing() {
+      if (!ready || holding() || rewinding || document.hidden) return false;
+      if (!$('msg').hidden || !$('startScreen').hidden) return false;
+      const B = window.ControlBar, st = B && B.state;
+      return !(st && (st.menu || st.panel));
+    },
+    statusText, lines: () => H.log,
+    readout() { n64ReadoutAsk(); return n64Readout; },
+    framesRun: () => framesRun,
+    targetFps: () => (result && result.fps ? result.fps * speed : null),
+    fields: () => (SYS === 'n64' && core ? n64Fps() : null),
+    audio() { try { return sink ? sink.info() : null; } catch (_) { return null; } },
+    coreInfo: () => H.coreInfo(),
+    /* What the core answered when the game went in (its picture, rate, sound and machine), as the core gave it. */
+    coreLoad() {
+      if (!result) return null;
+      const v = result.video || {}, o = {};
+      if (v.width && v.height) o.picture = `${v.width} x ${v.height}`;
+      if (result.fps) o.rate = `${+Number(result.fps).toFixed(3)} frames a second`;
+      if (result.audio && result.audio.rate) o.sound = `${result.audio.rate} Hz`;
+      if (result.model) o.machine = String(result.model);
+      return o;
+    },
+    title: () => gameTitle || (manifest && manifest.label) || '',
+    sysLabel: () => (manifest && manifest.label ? manifest.label + ' · ' : '') + SYS + (model ? ' · ' + (typeof model === 'string' ? model : model.id || model.label || '') : ''),
+    speedText: () => (speed === 1 ? 'normal speed' : `${speed}x speed`),
+    focusGame() { try { window.focus(); } catch (_) {} },
+    onState(on) { $('btnLog').setAttribute('aria-expanded', on ? 'true' : 'false'); paintFooter(); try { if (window.ControlBar && window.ControlBar.sync) window.ControlBar.sync(); } catch (_) {} },   // the bar's Log item lights (27 Nov 2026)
+  });
+  return logView;
 }
+/* Kiosk mode (kiosk.js, 27 Nov 2026): the Log is not offered while the site is locked. The status line's log button
+   is hidden, the bar has no Log item (control-bar.js) and the Log cannot open; one open when the lock goes on closes. */
+function kioskOn() { try { const v = JSON.parse(localStorage.getItem('gnw.kiosk.v1') || 'null'); return !!(v && v.on && v.hash); } catch (_) { return false; } }
+function kioskLog() { const on = kioskOn(); try { $('btnLog').hidden = on; } catch (_) {} if (on && logView && logView.isOpen()) logView.toggle(false); return on; }
+kioskLog();
+addEventListener('storage', e => { if (!e.key || e.key === 'gnw.kiosk.v1') kioskLog(); });
+function toggleLog(force) { if (force !== false && kioskLog()) return; const L = logOf(); if (L) L.toggle(force); }
 $('btnLog').addEventListener('click', () => toggleLog());
 // The log closes with Back like a panel would (play-keys asks the bar first; this is after it).
 /* While paused, a key that is one of the console's own keys (a port of kind 'console': Power,
@@ -398,7 +441,7 @@ addEventListener('pointerdown', e => {
   if (t && t.closest && (t.closest('.cb-bar') || t.closest('.cb-menu') || t.closest('.cb-panel'))) return;
   try { a.blur(); } catch (_) {}
 }, true);
-addEventListener('keydown', e => { if ((e.key === 'Escape' || e.key === 'Backspace') && !$('hostLog').hidden && !(window.ControlBar && window.ControlBar.state && (window.ControlBar.state.menu || window.ControlBar.state.panel))) { toggleLog(false); } }, true);
+addEventListener('keydown', e => { if ((e.key === 'Escape' || e.key === 'Backspace') && logView && logView.isOpen() && !(window.ControlBar && window.ControlBar.state && (window.ControlBar.state.menu || window.ControlBar.state.panel))) { toggleLog(false); } }, true);
 
 let artRotation = 0, artPlacing = false;   // the turn the device art was drawn for (placeArt)
 function present() {
@@ -580,6 +623,15 @@ async function batteryFlush(why) {
     return true;
   } catch (e) { log('battery save not written: ' + e.message); return false; }
   finally { batteryBusy = false; }
+}
+/* THE BATTERY SAVE WHILE PLAYING (28 Nov 2026): looked at every second; when the game has written its
+   cartridge memory, the write is made in the next idle moment between frames (within a second at most), so saving
+   never runs on the frame path. Still written at most once a second, however often the game writes. */
+let batteryIdle = 0;
+function batteryPoll() {
+  if (batteryIdle || batteryBusy || !core || !core.battery || !core.battery.dirty().length) return;
+  const go = () => { batteryIdle = 0; batteryFlush('poll'); };
+  batteryIdle = typeof requestIdleCallback === 'function' ? requestIdleCallback(go, { timeout: 1000 }) || 1 : (setTimeout(go, 0), 1);
 }
 function batteryUrgent() {
   if (!core || !core.battery) return;
@@ -936,7 +988,7 @@ async function boot() {
   const wantWorker = typeof Worker === 'function' && ((manifest.thread === 'worker' && threadAsk !== 'main') || threadAsk === 'worker')   /* ?thread=worker: any core (the Core API's cores are page-free), for an A/B */;
   if (wantWorker) {
     try {
-      const { createWorkerCore } = await limit(import('./runner-worker.mjs?v=2.3.0-n64modeb3'), 30000, 'the worker runner did not arrive within 30 seconds');
+      const { createWorkerCore } = await limit(import('./runner-worker.mjs?v=2.3.1-prepush2'), 30000, 'the worker runner did not arrive within 30 seconds');
       step('the console’s program');
       core = await createWorkerCore(new URL(REG.core, import.meta.url).href, env, { channels: manifest.audio.channels || 1, maxInFlight: REG.maxInFlight || 2, everyPicture: !!REG.everyPicture, createMs: 90000 });   // past 90 s the worker is stopped and the core runs on this page
       core.onFrame = () => { dirtyPicture = true; };
@@ -969,7 +1021,7 @@ async function boot() {
      play/host/rewind-ring.mjs (XOR delta + deflate on a worker, first written for the Atari core);
      the host decides from the manifest's state size, never the core. */
   if (manifest.state.supported && manifest.state.approxBytes >= BIG_STATE) {
-    try { const R = (await limit(import('./rewind-ring.mjs?v=2.3.0'), 20000, 'it did not arrive within 20 seconds')).Ring; big = new R({ max: Math.round(REW_SECONDS * 1000 / REW_CAPTURE_MS), capBytes: REW_CAP_BYTES, approxBytes: manifest.state.approxBytes }); }
+    try { const R = (await limit(import('./rewind-ring.mjs?v=2.3.1'), 20000, 'it did not arrive within 20 seconds')).Ring; big = new R({ max: Math.round(REW_SECONDS * 1000 / REW_CAPTURE_MS), capBytes: REW_CAP_BYTES, approxBytes: manifest.state.approxBytes }); }
     catch (e) { big = null; log('rewind helper not available, raw states: ' + e.message); }
   }
 
@@ -1126,6 +1178,7 @@ async function mount() {
   clock.fps = result.fps;
   capEvery = Math.max(1, Math.round(REW_CAPTURE_MS * result.fps / 1000));
   input.setPorts(result.ports);
+  try { if (overlay && overlay.refresh) overlay.refresh(); } catch (_) {}   // a machine change: the strip follows the new ports (consoleReset)
   bindPointer();
   presenter.configure(result.video);
   step('the game’s save');
@@ -1153,13 +1206,14 @@ async function mount() {
   setHold('loading', false);
   if (sink && sink.state() !== 'running') sink.resume();   // the reference path: sticky activation
   continueReady = game;
-  clearInterval(batteryTimer); if (!PREVIEW) batteryTimer = setInterval(() => batteryFlush('poll'), 1000);   // a preview never writes a save
+  clearInterval(batteryTimer); if (!PREVIEW) batteryTimer = setInterval(batteryPoll, 1000);   // a preview never writes a save
   log(`mounted ${game} on ${manifest.modelLabel ? manifest.modelLabel(model) : model} (${H.source.game || 'file'})`);
   // The static facts, once, in the log (2026-10-14: off the one-line status bar).
   try { if (core.details) log(core.details()); } catch (_) {}
   if (result.note) setTimeout(() => toast(result.note), 600);
   noticeOnce(result.notice);
   slowNoticeWatch();
+  fastCheckWatch();   // the Performance check (28 Nov 2026)
 }
 
 /* SEAMLESS START (2026-10-15): the artwork decoded (img.decode, with a safety timeout so a
@@ -1231,9 +1285,9 @@ async function setupDevices() {
   if (printer) { try { printer.destroy(); } catch (_) {} printer = null; }
   const ex = (result && result.extensions) || {};
   if (ex.printer && core.ext && core.ext.printer && !PREVIEW) {
-    const P = await import('./peripherals.mjs?v=2.3.0');
+    const P = await import('./peripherals.mjs?v=2.3.1-haptic');
     let listed = false;
-    try { const T = await import('../cores/gb/printer-titles.mjs?v=2.3.0'); listed = !!(gameHash && T.PRINTER_TITLES.has(gameHash.slice(0, 16))); } catch (_) {}
+    try { const T = await import('../cores/gb/printer-titles.mjs?v=2.3.1'); listed = !!(gameHash && T.PRINTER_TITLES.has(gameHash.slice(0, 16))); } catch (_) {}
     printer = new P.Printer({ core: () => core, listed, log, onShow: () => changed(),
       /* 2026-10-22: the window opens 2 seconds after a print is detected, not at once.
          The paper still collects meanwhile; Back before then (a thrown-away print) keeps it shut. */
@@ -1245,7 +1299,7 @@ async function setupDevices() {
   }
   /* R.O.B. (2026-10-21): beside the game, always (play/host/rob-panel.mjs). */
   if (ex.rob && core.ext && core.ext.rob && !PREVIEW) {
-    const R = await import('./rob-panel.mjs?v=2.3.0');
+    const R = await import('./rob-panel.mjs?v=2.3.1');
     devices.rob = new R.RobPanel({ core: () => core, kind: ex.rob, stage: $('stage'), layout: () => presenter.layout(), log, toast });   // toast: the Test note (25 Oct)
     log(`r.o.b.: plugged in (${ex.rob === 'gyro' ? 'Gyromite: gyro trays on controller two' : 'Stack-Up'}); he watches the screen for commands`);
   }
@@ -1262,7 +1316,7 @@ async function setupDevices() {
   trackballBound = null;
   if (core.ext && core.ext.trackball && !PREVIEW) bindTrackball(core.ext.trackball);
   if (!(ex.tilt || ex.camera || ex.microphone || ex.tape || ex.recorder || ex.barcode || matPort)) return;
-  const P = await import('./peripherals.mjs?v=2.3.0');
+  const P = await import('./peripherals.mjs?v=2.3.1-haptic');
   const x = core.ext || {};
   if (ex.tilt && x.tilt) { devices.tilt = new P.Tilt({ core: () => core, screen: $('screen'), log }); log('tilt sensor: keys I J K L, the right stick, or drag on the screen'); }
   if (ex.camera && x.camera) {
@@ -1324,7 +1378,7 @@ class KeyPanel {
     }
     stage.appendChild(el);
     const set = (b, down) => { if (!b) return; b.classList.toggle('down', down); try { this.kp.press(b.dataset.k, down); } catch (_) {} };
-    el.addEventListener('pointerdown', e => { const b = e.target.closest && e.target.closest('.host-keys-key'); if (!b) return; e.preventDefault(); try { el.setPointerCapture(e.pointerId); } catch (_) {} this.held.set(e.pointerId, b); set(b, true); });
+    el.addEventListener('pointerdown', e => { const b = e.target.closest && e.target.closest('.host-keys-key'); if (!b) return; e.preventDefault(); try { el.setPointerCapture(e.pointerId); } catch (_) {} this.held.set(e.pointerId, b); set(b, true); try { window.CwHaptic && window.CwHaptic.press(e); } catch (_) {} });   // haptic feedback (overlay.js, 27 Nov 2026)
     const up = e => { const b = this.held.get(e.pointerId); if (!b) return; this.held.delete(e.pointerId); set(b, false); };
     el.addEventListener('pointerup', up); el.addEventListener('pointercancel', up); el.addEventListener('lostpointercapture', up);
     /* a controller's or remote's press on a focused key */
@@ -1380,6 +1434,7 @@ function portsChanged() {
   if (!core.ports) return;
   result.ports = core.ports();
   input.setPorts(result.ports);
+  try { if (overlay && overlay.refresh) overlay.refresh(); } catch (_) {}   // a strip button that follows the ports (consoleReset)
   input.latchOut();
   bindPointer();
   if (bindTrackball.want && !bindTrackball.want() && document.pointerLockElement) { try { document.exitPointerLock(); } catch (_) {} }   // the device that held the mouse was unplugged
@@ -1995,14 +2050,135 @@ function slowNoticeWatch() {
     const mean = sum / n;
     H.slowNoticeSeen = { mean: +mean.toFixed(1), last: fps, line: lim.fps, shown: mean < lim.fps && fps < lim.fps };
     if (!H.slowNoticeSeen.shown) return;
+    /* The Performance check (28 Nov 2026): offered only for a game on the Performance-ready list that has not failed on
+       Performance on this device; otherwise the switch would lead to a game that does not play there. */
+    const okFast = fastReady(), failed = fastFailed();
+    if (!okFast || failed) { H.slowNoticeSeen.shown = false; H.slowNoticeSeen.held = failed ? 'failed on Performance here' : 'not on the Performance-ready list'; log(`note held: may run better in Performance, but ${H.slowNoticeSeen.held}`); return; }
     try { localStorage.setItem(k, '1'); } catch (_) {}
     log(`note (once for this game): may run better in Performance (first minute ${mean.toFixed(1)} fields/s, now ${fps})`);
+    engineNotice('This game may run better in Performance mode.', 'Switch to Performance', 'Not now',
+      () => { const d = optDef('engine'); if (!d) return; toast('Getting Performance ready: the game starts again on it in a moment'); setOption(d, 'fast'); });
+  }, 1000);
+}
+/* THE PERFORMANCE CHECK (28 Nov 2026, the N64): Performance plays only the games proven on it; on another
+   game it may draw no picture at all. Either of two findings is enough:
+   1. THE PERFORMANCE-READY LIST. play/cores/n64/fast-ok.json (the module's own, when its folder brings one) or, until
+      then, play/host/n64-fast-ok.json; both read the same way: an array, or an object whose arrays (games, ok, ids,
+      sha256 ...) hold tile ids (n64-x<12 of the SHA-256>), SHA-256s, or objects with id / sha256. A game on Performance
+      that is not on the list gets the notice at once.
+   2. NO PICTURE. On Performance, before the first real picture: the module's own flag (fastNoPicture, true after 5 s of
+      fields with no finished picture) when it has one; or its picturesDrawn still 0 after 8 s; or the play window's own
+      check, once a second: no new picture shown at all, or the shown picture shrunk to 8 x 8 still one flat colour,
+      after 8 s of running (paused time, a hidden tab and a worker that ran no frame do not count). The first picture with any detail ends the check,
+      so a game's own dark loading screen later on never sets it off; 8 s is past every N64 boot logo seen.
+   The notice: "This game isn't ready for Performance mode yet." with "Switch to Accuracy" (the Engine option set back,
+   which starts the game again on Accuracy) and a close button; once for this game on this device (localStorage
+   cw.notice.n64fast.<sha256-12>). A no-picture finding is also kept (cw.n64.fastFailed.<sha256-12>), and the slow-game
+   notice above never offers Performance for that game, nor for a game off the list.
+   Both notices go to the site's notify.js (the page's cwNotify) when the play window sits in the site, else to the
+   Control Bar's note. TEST ONLY: window.__cwHost.fastCheck = { ms, listed } moves the 8 s and puts the game on or off the list. H.fastCheckSeen says what it found. */
+const FAST_CHECK = { ms: 8000 };
+let fastTimer = 0, fastList = null, fastListWhere = null;
+const fastListP = (async () => {
+  if (SYS !== 'n64') return null;
+  for (const [url, where] of [['../cores/n64/fast-ok.json', 'play/cores/n64/fast-ok.json'], ['./n64-fast-ok.json', 'play/host/n64-fast-ok.json']]) {
     try {
-      if (window.ControlBar && window.ControlBar.toast) window.ControlBar.toast('This game may run better in Performance mode.', false, {
-        label: 'Switch to Performance', dismiss: 'Not now', ms: 20000,
-        fn() { const d = optDef('engine'); if (!d) return; toast('Getting Performance ready: the game starts again on it in a moment'); setOption(d, 'fast'); },
-      });
+      const r = await fetch(url + '?v=' + encodeURIComponent(CORE_V.n64 || ''), { cache: 'no-cache' });
+      if (!r.ok) continue;
+      const j = await r.json(), set = new Set();
+      const add = x => {
+        if (typeof x === 'string') { const v = x.trim().toLowerCase(); if (v) set.add(v); }
+        else if (Array.isArray(x)) x.forEach(add);
+        else if (x && typeof x === 'object') {
+          for (const f of ['id', 'tile', 'tileId', 'sha256', 'sha']) if (typeof x[f] === 'string') add(x[f]);
+          for (const v of Object.values(x)) if (Array.isArray(v)) add(v);
+        }
+      };
+      add(j);
+      fastList = set; fastListWhere = where; log(`Performance-ready list: ${where} (${set.size} entries)`);
+      return set;
     } catch (_) {}
+  }
+  fastList = new Set(); fastListWhere = 'none'; return fastList;
+})();
+const fastKey = () => String(gameHash || game).slice(0, 12).toLowerCase();
+function fastReady() {
+  if (H.fastCheck && typeof H.fastCheck.listed === 'boolean') return H.fastCheck.listed;   // TEST ONLY
+  if (!fastList) return false;
+  const id = String(game || '').toLowerCase(), h = String(gameHash || '').toLowerCase();
+  if (fastList.has(id) || (h && fastList.has(h))) return true;
+  if (h) for (const v of fastList) if (/^n64-x[0-9a-f]{12}$/.test(v) && h.startsWith(v.slice(5))) return true;
+  return false;
+}
+function fastFailed() { try { return !!localStorage.getItem(`cw.n64.fastFailed.${fastKey()}`); } catch (_) { return false; } }
+let engineNoteOpen = null;
+addEventListener('pagehide', () => { try { if (engineNoteOpen) engineNoteOpen.close('window'); } catch (_) {} engineNoteOpen = null; });   // never left on the page after the window goes
+function engineNotice(text, label, dismiss, fn) {
+  let N = null; try { if (embedded && typeof window.parent.cwNotify === 'function') N = window.parent.cwNotify; } catch (_) {}
+  if (N) {
+    try {
+      const n = N(text, { kind: 'info', duration: 20000, id: 'cw-n64-engine', actions: [{ label, run() { engineNoteOpen = null; fn(); } }],
+        onClose() { if (engineNoteOpen === n) engineNoteOpen = null; } });
+      if (n) { engineNoteOpen = n; return 'notify'; }
+    } catch (_) {}
+  }
+  try { if (window.ControlBar && window.ControlBar.toast) window.ControlBar.toast(text, false, { label, dismiss, ms: 20000, fn }); } catch (_) {}
+  return 'bar';
+}
+function n64Flag(f) { try { const v = f in core ? core[f] : core.info && core.info[f]; return v == null ? null : v; } catch (_) { return null; } }
+let fastSampler = null;
+function pictureFlat() {
+  const cv = presenter && presenter.canvas; if (!cv || !cv.width || !cv.height) return null;
+  try {
+    if (!fastSampler) { const c = document.createElement('canvas'); c.width = c.height = 8; fastSampler = c.getContext('2d', { willReadFrequently: true }); }
+    fastSampler.clearRect(0, 0, 8, 8); fastSampler.drawImage(cv, 0, 0, 8, 8);
+    const d = fastSampler.getImageData(0, 0, 8, 8).data, lo = [255, 255, 255], hi = [0, 0, 0];
+    for (let i = 0; i < d.length; i += 4) for (let c = 0; c < 3; c++) { if (d[i + c] < lo[c]) lo[c] = d[i + c]; if (d[i + c] > hi[c]) hi[c] = d[i + c]; }
+    return Math.max(hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]) <= 6;
+  } catch (_) { return null; }
+}
+function fastCheckWatch() {
+  clearInterval(fastTimer);
+  if (SYS !== 'n64' || PREVIEW || !core || n64Engine() !== 'fast') return;
+  const g = game, c = core, nk = `cw.notice.n64fast.${fastKey()}`, fk = `cw.n64.fastFailed.${fastKey()}`;
+  let said = false; try { said = !!localStorage.getItem(nk); } catch (_) {}
+  const seenNow = H.fastCheckSeen = { list: null, picture: 'watching', shown: null };
+  const tell = why => {
+    log(`note: not ready for Performance (${why})`);
+    if (said) return; said = true;
+    try { localStorage.setItem(nk, '1'); } catch (_) {}
+    seenNow.shown = why;
+    seenNow.via = engineNotice('This game isn’t ready for Performance mode yet.', 'Switch to Accuracy', 'Not now',
+      () => { const d = optDef('engine'); if (!d) return; toast('Getting Accuracy ready: the game starts again on it in a moment'); setOption(d, 'accurate'); });
+  };
+  fastListP.then(() => {
+    if (game !== g || core !== c) return;
+    seenNow.list = (fastReady() ? 'on ' : 'not on ') + fastListWhere;
+    if (!fastReady()) tell('not on the Performance-ready list');
+  });
+  /* A picture counts only once the play window has shown a new one since this start: after an engine switch the
+     screen still holds the other engine's last picture (seen 28 Nov on Mario Kart 64, whose Performance start drew none). */
+  let runMs = 0, last = performance.now(), seen = framesRun;
+  const shown0 = presenter ? presenter.presented : 0;
+  fastTimer = setInterval(() => {
+    const now = performance.now(), dt = Math.min(2000, now - last); last = now;
+    if (game !== g || core !== c || n64Engine() !== 'fast') { clearInterval(fastTimer); return; }
+    if (holding() || document.hidden || framesRun === seen) { seen = framesRun; return; }
+    seen = framesRun; runMs += dt;
+    const lim = Object.assign({}, FAST_CHECK, H.fastCheck || {});
+    const fresh = (presenter ? presenter.presented : 0) > shown0;
+    const flag = n64Flag('fastNoPicture'), drawn = n64Flag('picturesDrawn'), flat = fresh ? pictureFlat() : null;
+    if (flag !== true && flat === false) { clearInterval(fastTimer); seenNow.picture = `a picture at ${(runMs / 1000).toFixed(1)} s`; return; }   // a real picture: the check is over
+    let why = null;
+    if (flag === true) why = 'the module drew no picture';
+    else if (runMs >= lim.ms && drawn === 0) why = 'no picture finished';
+    else if (runMs >= lim.ms && !fresh) why = `no new picture in ${Math.round(runMs / 1000)} s`;
+    else if (runMs >= lim.ms && flat === true) why = `one flat colour for ${Math.round(runMs / 1000)} s`;
+    if (!why) return;
+    clearInterval(fastTimer);
+    seenNow.picture = why;
+    try { localStorage.setItem(fk, '1'); } catch (_) {}
+    tell(why);
   }, 1000);
 }
 function toast(msg) { try { if (window.ControlBar && window.ControlBar.toast) window.ControlBar.toast(msg); } catch (_) {} log('note: ' + msg); }
@@ -2029,6 +2205,35 @@ window.__continue = {
     return { state: env, device: model, thumb, rewind, core: (core.info && core.info.build) || undefined, env: 1, playSeconds: playedOf(env) };
   },
   restore(rec) { return restoreRec(rec); },
+  /* PERIODIC SAVING (28 Nov 2026, the owner: "so progress isn't lost if the app or browser crashes"): the Continue row's
+     save while the game plays (continuerow.js checkpoint: every 90 s of play, and when the page is hidden). The same
+     state and picture as save(), without the rewind history (its copy and checksum are the costly part), so it is
+     light enough for a moment between frames. The picture is made by toBlob, which encodes it off the frame path;
+     `now` (a hidden page) makes it at once instead. The state is taken before any wait, with the picture of that
+     moment; a game changed in the meantime gives nothing. */
+  checkpoint(now) {
+    if (!ready || !core || !manifest.state.supported || core.started === false || PREVIEW) return null;
+    const g = game, st = core.serialize();
+    if (!st) return null;
+    const state = st instanceof Uint8Array ? st.slice() : new Uint8Array(st).slice();
+    const out = thumb => {
+      if (g !== game || !ready) return null;
+      const env = seal('state', state, thumb);
+      return { state: env, device: model, thumb, core: (core.info && core.info.build) || undefined, env: 1, playSeconds: playedOf(env) };
+    };
+    if (now) return out(presenter.shot('image/png'));
+    return new Promise(res => {
+      try {
+        presenter.canvas.toBlob(b => {
+          if (!b) { res(out(null)); return; }
+          const fr = new FileReader();
+          fr.onload = () => res(out(typeof fr.result === 'string' ? fr.result : null));
+          fr.onerror = () => res(out(null));
+          fr.readAsDataURL(b);
+        }, 'image/png');
+      } catch (_) { res(out(null)); }
+    });
+  },
 };
 async function restoreRec(rec) {
   if (!ready) throw new Error('the game is not running yet');
@@ -2436,7 +2641,10 @@ async function registerBar() {
       const d = await within(window.CwOverlay.load(REG.padSys || SYS), 15000, null, 'the on-screen buttons');   // none: no on-screen buttons
       if (d) {
         overlay = window.CwOverlay.create({ sys: REG.padSys || SYS, def: d, variant: result.overlayVariant || undefined, frame: $('lcdWrap'), stage: $('stage'), screen: $('screen'),
-          send: (inp, down) => input.touchSend(inp, down), calls: overlayCalls() });
+          send: (inp, down) => input.touchSend(inp, down), calls: overlayCalls(),
+          /* A strip Reset only where the machine has the button (28 Nov 2026: the Master System II has none, so its Right
+             Shift and a pad's Select press nothing and could light nothing). */
+          when: { consoleReset: () => !!(result && result.ports.some(p => p.kind === 'console' && p.controls.some(c => c.id === 'reset'))) } });
         input.overlay = overlay;
         syncOverlayArt();
         /* What the game has held now, from every input (keys with remaps, a pad, touch), named by the
@@ -2640,6 +2848,8 @@ async function registerBar() {
       // Back left the bar, or closed a menu opened from the Guide menu: back to the Guide menu.
       if (guideReturn && (what === 'bar' || (what === 'menu' && guideReturn === 'menu'))) { guideReturn = null; backToGuide(); }
     },
+    statusLogOn: () => !!(logView && logView.isOpen()),   // the bar's Log item is lit while the Log is open (27 Nov 2026)
+    statusLogBack() { if (!logView || !logView.isOpen() || logView.mode() !== 'desk' || (presenter && presenter.full)) return false; toggleLog(false); return true; },   // Back closes the desk drawer first (27 Nov 2026)
     statusLog() { toggleLog(); },   // the bar item toggles: it used to only open, so the log could not be closed from it (bug, 2026-10-15)
     /* Disk sides, tapes (Core API extension 'media'): the bar's Media item and its menu. */
     device: id => devices[id] || null,
@@ -2710,7 +2920,7 @@ async function registerBar() {
 let pendingTape = null, localPick = null;
 const TAPE_FILE = /\.(study|studybox)$/i;
 const hasTapes = () => !!(manifest && (manifest.extensions || []).includes('tape'));
-const LFmod = () => import('./local-files.mjs?v=2.3.0');
+const LFmod = () => import('./local-files.mjs?v=2.3.1');
 async function openLocal(f) {
   if (!f) return;
   if (TAPE_FILE.test(f.name)) {
@@ -2778,3 +2988,5 @@ Object.defineProperties(H, Object.getOwnPropertyDescriptors({
 /* A preview's parking (index.html _bgFrameHold asks gnwPlayKeys.pause while a tile is off screen). */
 if (PREVIEW) window.gnwPlayKeys = { pause(on) { try { setPaused(!!on); } catch (_) {} return true; } };
 boot().catch(e => { say('The player could not start.', e && e.message); log('boot failed: ' + (e && e.stack || e)); });
+/* A play window that reloaded this page (a version picked) keeps its Log open (log-drawer.mjs restore). */
+if (!PREVIEW && embedded && !kioskOn()) { try { logOf().restore(); } catch (_) {} }

@@ -685,9 +685,9 @@
   var GB_INDEX_URL = (function () {
     try {
       var s = document.currentScript && document.currentScript.src;   // .../firmware/site/content_pack.js?v=…
-      if (s) return s.replace(/[^/]*$/, '') + 'gb_index.json.gz?v=2.3.0';   // cache tag: bump when the index is rebuilt (17 Oct: Sachen MMC2 boards are Color; 23 Oct: Binary Monsters II on the Game Boy shelf)
+      if (s) return s.replace(/[^/]*$/, '') + 'gb_index.json.gz?v=2.3.1';   // cache tag: bump when the index is rebuilt (17 Oct: Sachen MMC2 boards are Color; 23 Oct: Binary Monsters II on the Game Boy shelf)
     } catch (e) {}
-    return 'firmware/site/gb_index.json.gz?v=2.3.0';
+    return 'firmware/site/gb_index.json.gz?v=2.3.1';
   })();
   var GB_INDEX = null;         // { <sha256 prefix>: { s, b, n, name } } once loaded
   var GB_INDEX_PREFIX = 12;
@@ -1512,6 +1512,17 @@
      off. The pack stays stored and held (_packKept) but reads as closed (_pack null) to every
      caller, so its titles, firmware and artwork are not used; on again, it is back at once. */
   var _packKept = null;
+  /* The pack's map that keeps a game file under this id, or null (holds / remove below). The
+     start-up programs ('bios', 'biosCgb') are firmware, not games. */
+  var GAME_MAPS = ['nes', 'gameboyExtra', 'gameboy', 'pokemini', 'atari'];
+  function holdsIn(p, id) {
+    if (!p || !id || id === 'bios' || id === 'biosCgb') return null;
+    for (var i = 0; i < GAME_MAPS.length; i++) {
+      var m = p[GAME_MAPS[i]];
+      if (m && Object.prototype.hasOwnProperty.call(m, id) && m[id]) return m;
+    }
+    return null;
+  }
   function packOff() { try { return !!(window.CwSources && !window.CwSources.on('pack')); } catch (e) { return false; } }
   var ready = idbGet().then(function (p) { _packKept = p; _pack = packOff() ? null : p; applyToPage(_pack); return _pack; })
     .catch(function () { _pack = null; return null; });
@@ -1692,6 +1703,21 @@
       })(0);
     },
     summary: function () { return _pack ? summarize(_pack) : null; },
+    /* REMOVE FROM THIS DEVICE (29 Nov 2026): one game's own file, taken out of the stored pack
+       (drawer-unified.js, the drawer's trash button). holds(id) says whether the open pack keeps a
+       game file under this id (an NES or Disk System file, a Game Boy cartridge, a Pokemon mini game,
+       an Atari cartridge); firmware, artwork and colour-unit flash are not games and never answer.
+       remove(id) deletes only that one entry, writes the pack back and resolves true; every other
+       file in the pack, the saves and My games are not touched. */
+    holds: function (id) { return !!holdsIn(_pack, id); },
+    remove: function (id) {
+      return ready.then(function () {
+        var p = _packKept, map = holdsIn(p, id);
+        if (!map || !_pack) return false;
+        delete map[id];
+        return idbPut(p).then(function () { _pack = p; return true; });
+      });
+    },
     // The .zip reader alone, for a file played from Settings > Play a file (play-file.js):
     // [{name, bytes}], nothing identified, stored or kept.
     readZip: function (buf) { return readZip(buf); },

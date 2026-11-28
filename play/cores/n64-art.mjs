@@ -13,7 +13,7 @@
  * wider.
  */
 import { artFileUrl } from './artfile.mjs';
-import { rumbleEffect } from './n64/rumble.mjs?v=2.3.0-n64phone16';   // 25 Nov 2026: the Rumble Pak on a pad (HOST-RUMBLE-PATCH-2)
+import { rumbleEffect } from './n64/rumble.mjs?v=2.3.1';   // 25 Nov 2026: the Rumble Pak on a pad (HOST-RUMBLE-PATCH-2)
 export const effects = [rumbleEffect];
 /* [picture key, picture W, H, screen x, y, w, h, body x, y, w, h] in pixels of the picture. */
 const GEOM = {

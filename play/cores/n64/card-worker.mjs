@@ -12,7 +12,7 @@
 // A card that serves no more must not leave the drawing thread waiting: from then on every request is refused at once
 // (the desk's state word, the first of the desk: 1 a request, 5 it could not be done), and the core draws by itself.
 
-import { Card } from "./machine/card.mjs?v=8339d6272279";
+import { Card } from "./machine/card.mjs?v=72e6464f3bf9";
 
 const STATE = 0, ASKED = 1, COULD_NOT = 5;
 async function refuse(memory, deskAt) {

@@ -13,7 +13,7 @@
  * or in front of opaque art (a render). Without art: the largest integer scale.
  * Full screen (A13): the screen alone, as large as fits, art off.
  */
-import { SegmentLayer } from './segments.mjs?v=2.3.0';
+import { SegmentLayer } from './segments.mjs?v=2.3.1';
 
 /* The whole device on a tall screen only if its game screen stays at least this large against the
    cropped band (1 = never smaller). 0.85: a portrait phone and a Fold cover screen are width-bound
@@ -245,7 +245,17 @@ export class Presenter {
       // At the top: the wrap itself is placed (a padded box grows in a flex column and feeds back).
       if (this.tvTop) { wrap.style.alignSelf = 'start'; wrap.style.marginTop = inset ? Math.round(inset) + 'px' : ''; }
       else box.style.paddingTop = inset ? inset + 'px' : '';
-      this.shownRect = [c.l, c.t, c.w, c.h];
+      /* THE SCREEN VIEW RUNS TO THE FOOT (27 Nov 2026: "The GBA is cut off in portrait mode on the phone at
+         the bottom. There is screen there, so it should show all the way to the bottom"). A wide device cut to its screen
+         on a portrait stage keeps that zoom, and its picture runs on down into the free room below, as far as the device
+         goes or the play area (above the messages) ends. Only the part shown grows; the screen does not move or change size. */
+      let showH = c.h;
+      if (this.portraitView && this.tvTop) {
+        const room = Math.min(this.msgRoom ? this.msgRoom() : 0, bh * 0.3);
+        const more = Math.max(0, Math.min((1 - c.t - c.h) * artH, bh - room - inset - wrapH));
+        if (more >= 1) { wrapH += more; showH = c.h + more / artH; }
+      }
+      this.shownRect = [c.l, c.t, c.w, showH];
       wrap.style.width = Math.round(wrapW) + 'px'; wrap.style.height = Math.round(wrapH) + 'px';
       img.style.width = Math.round(artW) + 'px'; img.style.height = Math.round(artH) + 'px';
       img.style.left = Math.round(-c.l * artW) + 'px'; img.style.top = Math.round(-c.t * artH) + 'px';
@@ -294,7 +304,14 @@ export class Presenter {
       /* FOOT ROOM (2026-10-17), the same for the bottom: the on-screen strip of console switches
          (an Atari's Option and Pause pills) never covers the device's own buttons. Measured: a turned
          Lynx on a phone held sideways had its d-pad and A key under the strip. */
-      const barB = (g.headroom || this.tallView) && this.barBottom ? this.barBottom() : 0;
+      /* ART BUTTONS NEVER UNDER THE BAR (27 Nov 2026). Where the on-screen controls lie over the picture
+         (LAID OVER, host.mjs), the host reports no bar room, so a whole handheld was sized to the whole play area and
+         its printed buttons ran under the Control Bar and the title bar (a sideways phone: the Advance's d-pad and A
+         went to the bar). A device whose art buttons are its controls (a whole unit, desc.headroom, or the whole
+         console on a tall screen) is always fitted below the bar's real bottom, as large as fits there; a zoomed
+         close-up (desc.zoomed: its buttons cropped out) and every other picture still lie under the bar. */
+      const btns = (g.headroom && !g.zoomed) || this.tallView;
+      const barB = (g.headroom || this.tallView) ? (btns ? this.devBarBottom() : (this.barBottom ? this.barBottom() : 0)) : 0;
       const footB = (g.headroom || this.tallView) && this.footRoom ? this.footRoom() : 0;
       const spare = (bh0 - (artW / g.ar) * g.h * band) / 2;
       if ((barB > 0 && spare < barB) || (footB > 0 && spare < footB)) {
@@ -326,6 +343,15 @@ export class Presenter {
     if (this.seg) this.seg.place();
     if (this.onLayout) this.onLayout();
     if (this.onArtView) { try { this.onArtView(); } catch (_) {} }
+  }
+
+  /* The Control Bar's bottom in the stage (it sits under the site's title bar while laid over: --cw-top-over), measured
+     whether or not the controls lie over the picture; 0 before the bar is registered (no barBottom yet) or in full screen. */
+  devBarBottom() {
+    if (!this.barBottom || this.full) return 0;
+    const b = document.querySelector('.cb-bar'), st = document.getElementById('stage');
+    if (!b || !st || !b.getClientRects().length) return 0;
+    return Math.max(0, b.getBoundingClientRect().bottom - st.getBoundingClientRect().top + 6);
   }
 
   /** A pointer's place on the picture, 0..1 each way (inside: on the picture). */

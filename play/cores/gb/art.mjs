@@ -39,7 +39,9 @@ export const BEZEL = {
   /* 25 Nov 2026: the COLORFUL kit's Glacier Advance, 1147x721 (WASM_Source/gba-shells/gba-from-psd.py);
      its LCD is the kit's mask box 437x297 from 356,115, the 160 x 144 window 291.33x267.30 from 428.83,129.85
      (clean.py --lcd); the portrait cut keeps the old margins around the LCD, scaled by 437 / 362. Was 993 / 582,
-     0.3729 / 0.2100 / 0.2430 / 0.3773, portrait 255,60 470x390. */
+     0.3729 / 0.2100 / 0.2430 / 0.3773, portrait 255,60 470x390.
+     27 Nov 2026: the same picture key is now the solid Indigo launch model (WASM_Source/gba-shells/indigo.sh: the
+     kit's layer recoloured, rendered the same way), so the size, the window and the art buttons are unchanged. */
   agb: { key: 'GameBoyAdvanceConsole.webp', ar: 1147 / 721, l: 0.3739, t: 0.1801, w: 0.2540, h: 0.3707, whole: true,
     portrait: { l: 290 / 1147, t: 55 / 721, w: 567 / 1147, h: 473 / 721 } },
 };

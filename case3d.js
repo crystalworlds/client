@@ -35,7 +35,7 @@
 (function () {
   'use strict';
   if (window.CwCase) return;
-  const V = '2.3.0-boxsite4';
+  const V = '2.3.1-ddbox';
   const PX_PER_MM = 720 / 190;          // one scale for every case: a DVD case 720 px tall, as the film poster was
   const PERSP = 1400, REST = 20, MAXT = 14, REST_SHEEN = 0.10, SHEEN_PER = 0.34;
   /* gnwStageFit's turns: the rest, straight on the way in, and the furthest the mouse can reach
@@ -86,7 +86,7 @@
 
   /* ------------------------------------------------------------ the warm-up (22 Nov 2026)
      "Can't we preload the 3D box and have it slide in as 3D?" Once per page, at idle, on a wide window with WebGL:
-     the manifest, three.js, the one canvas, all 18 templates parsed, and every shader the cases use compiled with a
+     the manifest, three.js, the one canvas, every template parsed, and every shader the cases use compiled with a
      dummy box, drawn to nothing. One step per idle moment, never while the page scrolls, so the wall keeps its frames.
      A drawer opened before it has finished runs the rest at once and shows its box when ready (never the flat card). */
   let warmP = null, lastMove = 0; const warmLog = [];   // each warm-up step's time, for the test pages
@@ -151,6 +151,9 @@
     if (c === 'nes') id = (P.nes || {})[d.nesConsole || 'nes'] || (P.nes || {}).nes;
     else if (c === 'game-boy') id = two(P.gb);
     else if (c === 'pokemon-mini') id = P.pm;
+    /* A 64DD disk (26 Nov 2026): its own card box, wider than tall (index.html n64Disk; by its id when the drawer's
+       object is a variant without the flag). */
+    else if (c === 'n64' && P.n64dd && (d.n64Disk || (typeof window._n64IsDiskId === 'function' && window._n64IsDiskId(d.id)))) id = two(P.n64dd);
     else id = two(P[c]);
     return id && man.templates[id] ? id : null;
   }

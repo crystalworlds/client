@@ -23,13 +23,26 @@
  * widgets. Also it shouldn't show on the wall if RA is not connected"): the player's RetroAchievements.org
  * account on the wall. Small: the latest achievement earned (badge, name, game, when). Medium: that, the
  * total points (hardcore and casual) and the game played last with its progress bar. Large: the latest
- * achievements and up to three games in progress. On by default, 1 in 30, Medium. Placed ONLY while
+ * achievements and up to three games in progress. On by default, 1 in 60 (27 Nov 2026; was 1 in 30), Medium. Placed ONLY while
  * RetroAchievements is connected and switched on and has answered with this key (retroachievements.js
  * widgetState 'ready'): never while the key is refused, never an error tile. Every tile draws from one
  * shared summary kept by retroachievements.js (asked at most every 12 minutes, only while a tile is on
  * screen); offline it shows the kept one and says when it was updated. A game opens its drawer when it is
  * in the library (the drawer's own table, read backwards: CwRA.tileFor); one that is not opens its page on
  * RetroAchievements.org in a new tab, so a press is never dead and the player can still see the set.
+ *
+ * QUIZ (27 Nov 2026, asked for as "a question from the user's own library"): one question a card, the
+ * answer under it in the caption, in the smaller line, a few seconds after the question shows.
+ * Films and shows: "Which director made the film X?" (the media server's People, Type Director,
+ * asked for a few titles at a time through emby.js's widgets lane) and "Which year did X come
+ * out?" / "Which year did the show X first air?" (the year the wall already holds). Games: "Who
+ * developed X?", "Which year did X come out?" (the game's own details, else gamemeta.js's
+ * metadata, the drawer's Game details) and "Which console is X on?". Only facts the data holds: a
+ * title missing the field is skipped. Films and games are mixed when both are on the wall; only
+ * one of them when the other is hidden (Movies off, or the Games switch off). Like every widget it
+ * shows only while a media server is signed in (emby.js widgetsShown, the 24 Oct rule). On by
+ * default, 1 in 30 like the text cards, one tile (sizes as the others). A press opens that film's
+ * or game's drawer.
  *
  * Silent: nothing here makes a sound.
  */
@@ -41,10 +54,14 @@
   /* Play Time turns its page as Cast turns its face (emby.js ROT_MIN, ROT_SPREAD): each page holds
      18 s plus up to 14 s more, chosen afresh each time, so tiles drift apart (8 s was too quick). */
   const PT_HOLD_MS = 18000, PT_SPREAD_MS = 14000;
-  const holdFor = el => el.classList.contains('vw-playtime') ? PT_HOLD_MS + Math.random() * PT_SPREAD_MS : el.classList.contains('vw-ach') ? ACH_HOLD_MS : ROTATE_MS;
+  const holdFor = el => el.classList.contains('vw-playtime') ? PT_HOLD_MS + Math.random() * PT_SPREAD_MS : el.classList.contains('vw-ach') ? ACH_HOLD_MS : el.classList.contains('vw-quiz') ? QZ_HOLD_MS + Math.random() * QZ_SPREAD_MS : ROTATE_MS;
+  /* Quiz: a question holds 26 s plus up to 12 s more (time to think, then read the answer); the
+     answer shows QZ_REVEAL_MS after the question. */
+  const QZ_HOLD_MS = 26000, QZ_SPREAD_MS = 12000, QZ_REVEAL_MS = 6000;
   const SIZES = [['1', '1x: one tile'], ['2', '2x: two tiles wide'], ['4', '4x: two by two']];
   /* Achievements: the same three sizes, named by what they hold. */
   const ACH_SIZES = [['1', 'Small: one tile'], ['2', 'Medium: two tiles wide'], ['4', 'Large: two by two']];
+  const ACH_EVERY = 60;        // the Achievements tile's default frequency, 1 in 60 (27 Nov 2026)
   const ACH_HOLD_MS = 60000;   // an Achievements tile looks again once a minute (its "Updated" line; new data when the summary has it)
 
   let H = null;   // emby.js helpers: esc, styles, save, cfg, redraw, mostOn
@@ -59,15 +76,18 @@
   const fitOf = v => (v === 'fill' || v === 'pan') ? v : 'fit';
   /* From the stored gnw.widgets record: off by default, frequency 1 in 30 like the text cards. */
   function readCfg(c) {
-    const im = (c && c.image) || {}, pt = (c && c.playtime) || {}, ac = (c && c.achievements) || {};
+    const im = (c && c.image) || {}, pt = (c && c.playtime) || {}, ac = (c && c.achievements) || {}, qz = (c && c.quiz) || {};
     const list = Array.isArray(im.list) ? im.list.filter(w => w && typeof w.id === 'string').slice(0, 20).map(w => ({
       id: w.id, name: String(w.name || '').slice(0, 40), every: clampEvery(w.every, 30), size: sizeOf(w.size), n: Math.max(0, parseInt(w.n, 10) || 0), fit: fitOf(w.fit),
     })) : [];
     return {
       image: { on: im.on === true, list },
       playtime: { on: pt.on === true, every: clampEvery(pt.every, 30), size: sizeOf(pt.size), games: Array.isArray(pt.games) ? pt.games.filter(x => typeof x === 'string').slice(0, 60) : [] },
-      /* Achievements: ON by default (it shows nothing until RetroAchievements is connected), 1 in 30, Medium. */
-      achievements: { on: ac.on !== false, every: clampEvery(ac.every, 30), size: ac.size == null ? '2' : sizeOf(ac.size) },
+      /* Achievements: ON by default (it shows nothing until RetroAchievements is connected), Medium,
+         1 in 60 (27 Nov 2026; was 1 in 30). Only the default moved: a frequency the person saved stays. */
+      achievements: { on: ac.on !== false, every: clampEvery(ac.every, ACH_EVERY), size: ac.size == null ? '2' : sizeOf(ac.size) },
+      /* Quiz (27 Nov 2026): ON by default and 1 in 30 like the text cards, one tile. */
+      quiz: { on: qz.on !== false, every: clampEvery(qz.every, 30), size: sizeOf(qz.size) },
     };
   }
 
@@ -75,6 +95,9 @@
   const seeds = new Map();
   const seedOf = k => { let s = seeds.get(k); if (s === undefined) { s = Math.floor(Math.random() * 1e6); seeds.set(k, s); } return s; };
   function reseed() { seeds.clear(); }
+  /* A wall area's seeds, kept and put back when the person comes back to that area (emby.js, 26 Nov 2026). */
+  const seedsNow = () => new Map(seeds);
+  function seedsPut(m) { seeds.clear(); if (m) for (const [k, v] of m) seeds.set(k, v); }
   /* [key, { on, every }, seed] for each widget that can be placed now. */
   function defs(cfg) {
     const out = [];
@@ -86,6 +109,9 @@
       if (st === 'ready') out.push(['achievements', { on: true, every: cfg.achievements.every }, seedOf('achievements')]);
       else if (st === 'none') raKick();
     }
+    /* Quiz: always given its place when switched on; its tile is drawn only while the wall has
+       films or games to ask about (tileHTML), so it comes as soon as either arrives. */
+    if (cfg.quiz && cfg.quiz.on) out.push(['quiz', { on: true, every: cfg.quiz.every }, seedOf('quiz')]);
     return out;
   }
   const raState = () => { try { return window.CwRA && CwRA.widgetState ? CwRA.widgetState() : 'off'; } catch (e) { return 'off'; } };
@@ -241,6 +267,16 @@
   /* ------------------------------------------------------------ the tiles */
   const sizeCls = s => s === '4' ? ' vw-size-4 tile-wide' : s === '2' ? ' vw-size-2 tile-wide' : '';
   function tileHTML(key, cfg) {
+    if (key === 'quiz') {
+      if (!quizHasSource()) return '';
+      const q = cfg.quiz || { size: '1' };
+      return `<div class="vgrid-widget vw-wx vw-quiz${sizeCls(q.size)}" role="button" tabindex="0" aria-label="Quiz">
+      <div class="vw-main vw-qz-main"><i class="vw-sizer" aria-hidden="true"></i>
+        <div class="qz-body qz-waiting"><div class="qz-k">Quiz</div><div class="qz-q">Thinking of a question…</div></div>
+      </div>
+      <div class="vw-cap"><div class="vw-title">Quiz</div><div class="vw-sub qz-a">From your library</div></div>
+    </div>`;
+    }
     if (key === 'achievements') {
       if (raState() !== 'ready') return '';
       const a = cfg.achievements;
@@ -312,6 +348,7 @@
       if (!el.isConnected) { _seen.delete(el); continue; }
       if (!el.__wxNext) { el.__wxNext = now + holdFor(el) + (el.classList.contains('vw-playtime') ? 0 : Math.floor(Math.random() * 3000)); continue; }
       if (now >= el.__wxNext) { el.__wxNext = now + holdFor(el); turn(el); }
+      if (el.__qzReveal && now >= el.__qzReveal) revealQuiz(el);
     }
   }
   function fill(el) { el.__wxFilled = 1; el.__wxAt = -1; turn(el); }
@@ -319,6 +356,7 @@
     if (el.classList.contains('vw-image')) return turnImage(el);
     if (el.classList.contains('vw-playtime')) return turnPlay(el);
     if (el.classList.contains('vw-ach')) return turnAch(el);
+    if (el.classList.contains('vw-quiz')) return turnQuiz(el);
   }
   function note(el, text) { const n = el.querySelector('.wi-note'); if (n) { n.textContent = text; n.hidden = !text; } }
   async function turnImage(el) {
@@ -408,6 +446,155 @@
         e.preventDefault(); e.stopPropagation(); el.focus();
       }
     });
+  }
+
+  /* ------------------------------------------------------------ Quiz: the questions */
+  /* What the wall shows now, from emby.js: the films or shows of the area on screen (only while
+     Movies is on) and the games' tiles (only while games are shown). */
+  const quizFilms = () => { try { return (H && H.quizFilms && H.quizFilms()) || []; } catch (e) { return []; } };
+  const quizGames = () => { try { return (H && H.quizGames && H.quizGames()) || []; } catch (e) { return []; } };
+  function quizHasSource() { return quizFilms().length > 0 || quizGames().length > 0; }
+  const haveV = v => v != null && String(v).trim() !== '' && !/^\s*[\u2014-]\s*$/.test(String(v));
+  const pickOne = a => a[Math.floor(Math.random() * a.length)];
+  const andList = a => a.length < 2 ? (a[0] || '') : a.slice(0, -1).join(', ') + ' and ' + a[a.length - 1];
+  /* The last questions asked (title and kind), so one does not come straight back. */
+  const _qzRecent = [];
+  const qzSeen = k => _qzRecent.includes(k);
+  const qzKeep = k => { _qzRecent.push(k); if (_qzRecent.length > 60) _qzRecent.shift(); };
+  /* Film id -> its directors' names, as the media server lists them (People, Type Director). Asked
+     for up to 12 films at a time, once each; a film with none listed is not asked again. */
+  const _qzDirectors = new Map();
+  let _qzPeopleP = null;
+  function directorsFor(films) {
+    if (_qzPeopleP) return _qzPeopleP;
+    const want = [...new Set(films.filter(f => f && f.Id && !_qzDirectors.has(f.Id)).map(f => f.Id))].slice(0, 12);
+    if (!want.length || !H || !H.quizPeople) return Promise.resolve();
+    _qzPeopleP = Promise.resolve().then(() => H.quizPeople(want)).then(items => {
+      for (const it of items || []) {
+        if (!it || !it.Id) continue;
+        const names = [];
+        for (const p of it.People || []) if (p && p.Type === 'Director' && haveV(p.Name) && !names.includes(String(p.Name))) names.push(String(p.Name));
+        _qzDirectors.set(it.Id, names.slice(0, 3));
+      }
+    }).catch(() => {}).then(() => { for (const id of want) if (!_qzDirectors.has(id)) _qzDirectors.set(id, []); _qzPeopleP = null; });
+    return _qzPeopleP;
+  }
+  const filmYear = f => { const y = parseInt(f.ProductionYear, 10) || (f.rel ? parseInt(String(f.rel).slice(0, 4), 10) : 0); return y > 1850 && y < 2200 ? y : 0; };
+  /* A question: q = [words before, the title, words after], a = the answer, and what a press opens. */
+  async function filmQuestion(again) {
+    const seen = k => !again && qzSeen(k);
+    const all = quizFilms();
+    if (!all.length) return null;
+    const sample = [];
+    for (let i = 0; i < Math.min(24, all.length * 2); i++) { const f = pickOne(all); if (f && f.Id && haveV(f.Name) && !sample.includes(f)) sample.push(f); }
+    const movies = sample.filter(f => f.Type === 'Movie');
+    if (movies.length && Math.random() < 0.6) {
+      await directorsFor(movies);
+      for (const f of movies) {
+        const d = _qzDirectors.get(f.Id), key = 'dir:' + f.Id;
+        if (d && d.length && !seen(key)) return { key, film: f.Id, from: 'Films', q: [d.length > 1 ? 'Which directors made the film ' : 'Which director made the film ', f.Name, '?'], a: andList(d) };
+      }
+    }
+    for (const f of sample) {
+      const y = filmYear(f), key = 'yr:' + f.Id;
+      if (!y || seen(key)) continue;
+      return f.Type === 'Series'
+        ? { key, film: f.Id, from: 'Shows', q: ['Which year did the show ', f.Name, ' first air?'], a: String(y) }
+        : { key, film: f.Id, from: 'Films', q: ['Which year did the film ', f.Name, ' come out?'], a: String(y) };
+    }
+    return null;
+  }
+  const gameYearOf = (d, r) => { const m = /^(\d{4})/.exec(String(d.released || '')); const y = m ? +m[1] : (r && +r.y) || 0; return y > 1950 && y < 2200 ? y : 0; };
+  async function gameQuestion(again) {
+    const seen = k => !again && qzSeen(k);
+    const all = quizGames();
+    if (!all.length) return null;
+    const GM = window.GameMeta;
+    for (let t = 0; t < 6; t++) {
+      const d = pickOne(all);
+      if (!d || !d.id || !haveV(d.name)) continue;
+      let rec = null;
+      if (GM && GM.lookup) { try { const hit = await GM.lookup(d); rec = (hit && hit.rec) || null; } catch (e) { rec = null; } }
+      const kinds = ['dev', 'year', 'console'].sort(() => Math.random() - 0.5);
+      for (const k of kinds) {
+        const key = k + ':' + d.id;
+        if (seen(key)) continue;
+        if (k === 'dev') {
+          const v = haveV(d.developer) ? d.developer : rec && rec.dv;
+          if (haveV(v)) return { key, game: d.id, from: 'Games', q: ['Who developed ', d.name, '?'], a: String(v) };
+        } else if (k === 'year') {
+          const y = d.unreleased ? 0 : gameYearOf(d, rec);   // never sold (Tetris Jr.): no year to ask
+          if (y) return { key, game: d.id, from: 'Games', q: ['Which year did ', d.name, ' come out?'], a: String(y) };
+        } else {
+          const s = systemWord(d);
+          if (haveV(s)) return { key, game: d.id, from: 'Games', q: ['Which console is ', d.name, ' on?'], a: s };
+        }
+      }
+    }
+    return null;
+  }
+  /* Films and games mixed when both are on the wall; one of them when the other is not. */
+  async function nextQuestion() {
+    const f = quizFilms().length > 0, g = quizGames().length > 0;
+    const order = f && g ? (Math.random() < 0.5 ? [filmQuestion, gameQuestion] : [gameQuestion, filmQuestion]) : f ? [filmQuestion] : g ? [gameQuestion] : [];
+    /* A small library runs out of new questions: then one asked before may come again. */
+    for (const again of [false, true]) for (const fn of order) { let q = null; try { q = await fn(again); } catch (e) { q = null; } if (q) return q; }
+    return null;
+  }
+
+  /* ------------------------------------------------------------ Quiz: the tile */
+  const qzText = q => q.q.join('');
+  async function turnQuiz(el) {
+    wireQuizTile(el);
+    const body = el.querySelector('.qz-body');
+    if (!body || el.__qzBusy) return;
+    /* Not while someone is on it: a question does not change under the finger or the highlight. */
+    if (el.__qzQ && (el.contains(document.activeElement) || el.matches(':hover'))) return;
+    el.__qzBusy = 1;
+    let q = null;
+    try { q = await nextQuestion(); } catch (e) { q = null; }
+    el.__qzBusy = 0;
+    if (!el.isConnected) return;
+    if (!q) {
+      el.__wxNext = Date.now() + 4000;   // the library may still be arriving: asked again soon
+      if (!el.__qzQ) { body.className = 'qz-body qz-none'; body.innerHTML = '<div class="qz-k">Quiz</div><div class="qz-q qz-small">No question yet. One comes once your library has loaded.</div>'; }
+      return;
+    }
+    qzKeep(q.key);
+    const paint = () => {
+      body.className = 'qz-body';
+      body.innerHTML = `<div class="qz-k">Quiz · ${esc(q.from)}</div><div class="qz-q">${esc(q.q[0])}<b>${esc(q.q[1])}</b>${esc(q.q[2])}</div>`;
+      const sub = el.querySelector('.qz-a');
+      if (sub) { sub.classList.remove('qz-shown'); sub.textContent = 'The answer shows in a moment'; sub.removeAttribute('title'); }
+      el.setAttribute('aria-label', 'Quiz: ' + qzText(q) + ' Press to open it.');
+      el.__qzQ = q;
+      el.__qzReveal = Date.now() + QZ_REVEAL_MS;
+    };
+    if (!el.__qzQ) { paint(); return; }
+    body.style.opacity = '0';
+    setTimeout(() => { if (!el.isConnected) return; paint(); body.style.opacity = '1'; }, 480);
+  }
+  function revealQuiz(el) {
+    el.__qzReveal = 0;
+    const q = el.__qzQ, sub = el.querySelector('.qz-a');
+    if (!q || !sub) return;
+    sub.textContent = 'Answer: ' + q.a;
+    sub.title = q.a;
+    sub.classList.add('qz-shown');
+    el.setAttribute('aria-label', 'Quiz: ' + qzText(q) + ' Answer: ' + q.a + '. Press to open it.');
+  }
+  /* A press opens the film's or the game's drawer, as its own tile does. */
+  function openQuiz(el) {
+    const q = el.__qzQ;
+    if (!q) return;
+    if (q.film) { try { if (H && H.openFilm) H.openFilm(q.film); } catch (e) {} }
+    else if (q.game) openGame(q.game);
+  }
+  function wireQuizTile(el) {
+    if (el.__qzWired) return;
+    el.__qzWired = 1;
+    el.addEventListener('click', e => { e.preventDefault(); e.stopPropagation(); openQuiz(el); });
+    el.addEventListener('keydown', e => { if (e.target === el && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); e.stopPropagation(); openQuiz(el); } });
   }
 
   /* ------------------------------------------------------------ Achievements: the tile */
@@ -635,6 +822,24 @@
       #video-grid.vgrid-1col .vw-ach-main .ach-L .ach-sect > .ach-row:nth-child(n+5), #video-grid.vgrid-1col .vw-ach-main .ach-L .ach-sect > .ach-gm:nth-child(n+4) { display:none; }
       #video-grid.vgrid-1col .vw-ach-main .ach-L .ach-go { padding:5px 8px; }
       #video-grid.vgrid-1col .vw-ach-main .ach-L .ach-pts-n b { font-size:20px; }
+      /* Quiz (27 Nov 2026): the question large in the card, the answer in the caption's smaller line */
+      #video-grid .vw-quiz { cursor:pointer; }
+      #video-grid .vw-qz-main { background:radial-gradient(120% 85% at 50% 24%, #232a3b, #0b0e15 74%); }
+      #video-grid .vw-qz-main .qz-body { position:absolute; inset:0; display:flex; flex-direction:column; justify-content:center; gap:12px; padding:18px 16px; color:#fff; overflow:hidden; transition:opacity .48s ease; }
+      #video-grid .vw-qz-main .qz-k { font-size:9.5px; font-weight:800; letter-spacing:.18em; text-transform:uppercase; color:var(--accent); }
+      #video-grid .vw-qz-main .qz-q { font-size:18px; font-weight:700; line-height:1.32; color:#f1f4f9; text-shadow:0 1px 6px rgba(0,0,0,.45); display:-webkit-box; -webkit-line-clamp:7; -webkit-box-orient:vertical; overflow:hidden; overflow-wrap:anywhere; }
+      #video-grid .vw-qz-main .qz-q b { font-weight:800; color:#fff; }
+      #video-grid .vw-qz-main .qz-q.qz-small, #video-grid .vw-qz-main .qz-waiting .qz-q { font-size:13px; font-weight:600; color:#d7dce6; }
+      #video-grid .vw-size-2 .vw-qz-main .qz-body { padding:22px 28px; }
+      #video-grid .vw-size-2 .vw-qz-main .qz-q { font-size:24px; -webkit-line-clamp:5; }
+      #video-grid .vw-size-4 .vw-qz-main .qz-body { padding:30px 32px; gap:16px; }
+      #video-grid .vw-size-4 .vw-qz-main .qz-k { font-size:11px; }
+      #video-grid .vw-size-4 .vw-qz-main .qz-q { font-size:32px; -webkit-line-clamp:8; }
+      #video-grid.vgrid-1col .vw-qz-main .qz-q { font-size:22px; -webkit-line-clamp:7; }
+      #video-grid .vw-quiz .qz-a { transition:color .4s ease; }
+      #video-grid .vw-quiz .qz-a.qz-shown { color:var(--text); font-weight:700; animation:qz-in .5s ease; }
+      @keyframes qz-in { from { opacity:0; } to { opacity:1; } }
+      @media (prefers-reduced-motion: reduce) { #video-grid .vw-qz-main .qz-body { transition:none; } #video-grid .vw-quiz .qz-a.qz-shown { animation:none; } }
       /* Settings */
       .aw-card .wx-list { display:flex; flex-direction:column; gap:10px; margin-top:12px; }
       .aw-card .wx-item { border:1px solid var(--line); border-radius:10px; padding:12px; }
@@ -707,6 +912,12 @@
       <p class="wx-note">Shown only while RetroAchievements is connected and switched on in Settings, Media and content, Achievements. It looks for news at most every 12 minutes, and shows what it last saw when RetroAchievements cannot be reached.</p>
       <p class="wx-warn" data-wx="ra-state" hidden></p>`;
   }
+  function quizOptsHTML(cfg) {
+    const q = cfg.quiz;
+    return `<div class="aw-opts">${freqHTML('w-quiz-every', q.every)}${sizeHTML('w-quiz-size', q.size)}</div>
+      <p class="wx-note">A question about your own library, with the answer underneath a few seconds later. Films and shows: who directed it and the year it came out, from your media server. Games: who made it, the year it came out and its console. Only what your library knows is asked. Press the card to open that film or game.</p>
+      <p class="wx-note">Questions come from what the wall is showing: your films and shows while Movies is on, your games while games are shown.</p>`;
+  }
   function settingsHTML(cfgAll) {
     const cfg = readCfg(cfgAll);
     return `
@@ -721,6 +932,10 @@
           <div class="aw-card" id="w-playtime-card">
             <div class="aw-head"><span class="aw-name">Play Time</span>${sw('w-playtime-on', cfg.playtime.on)}</div>
             <div id="w-playtime-opts" ${cfg.playtime.on ? '' : 'style="display:none"'}>${playOptsHTML(cfg)}</div>
+          </div>
+          <div class="aw-card" id="w-quiz-card">
+            <div class="aw-head"><span class="aw-name">Quiz</span>${sw('w-quiz-on', cfg.quiz.on)}</div>
+            <div id="w-quiz-opts" ${cfg.quiz.on ? '' : 'style="display:none"'}>${quizOptsHTML(cfg)}</div>
           </div>`;
   }
   /* The stored record, changed and saved through emby.js (saveWidgetCfg), which redraws the wall. */
@@ -736,8 +951,20 @@
     if (ptCard) wirePlay(ptCard);
     const acCard = root.querySelector('#w-achievements-card');
     if (acCard) wireAch(acCard);
+    const qzCard = root.querySelector('#w-quiz-card');
+    if (qzCard) wireQuiz(qzCard);
   }
-  function saveAch(patch) { H.save({ achievements: Object.assign({}, cur().achievements, patch) }); }
+  function saveQuiz(patch) { H.save({ quiz: Object.assign({}, patch) }); }
+  function wireQuiz(card) {
+    const on = card.querySelector('#w-quiz-on'), opts = card.querySelector('#w-quiz-opts');
+    on.addEventListener('change', () => { opts.style.display = on.checked ? '' : 'none'; saveQuiz({ on: on.checked }); });
+    const every = opts.querySelector('#w-quiz-every'), size = opts.querySelector('#w-quiz-size');
+    every.addEventListener('change', () => { const v = clampEvery(every.value, 30); every.value = v; saveQuiz({ every: v }); });
+    size.addEventListener('change', () => saveQuiz({ size: sizeOf(size.value) }));
+  }
+  /* Only what was changed is saved (emby.js saveWidgetCfg merges it over the stored record), so a
+     default the person never set stays a default and follows a later change of it (27 Nov 2026). */
+  function saveAch(patch) { H.save({ achievements: Object.assign({}, patch) }); }
   /* Why the tile is not on the wall, in a line, when it is not. */
   function paintAchState(card) {
     const w = card && card.querySelector('[data-wx="ra-state"]'); if (!w) return;
@@ -753,7 +980,7 @@
     const on = card.querySelector('#w-achievements-on'), opts = card.querySelector('#w-achievements-opts');
     on.addEventListener('change', () => { opts.style.display = on.checked ? '' : 'none'; saveAch({ on: on.checked }); });
     const every = opts.querySelector('#w-achievements-every'), size = opts.querySelector('#w-achievements-size');
-    every.addEventListener('change', () => { const v = clampEvery(every.value, 30); every.value = v; saveAch({ every: v }); });
+    every.addEventListener('change', () => { const v = clampEvery(every.value, ACH_EVERY); every.value = v; saveAch({ every: v }); });
     size.addEventListener('change', () => saveAch({ size: sizeOf(size.value) }));
     paintAchState(card);
     card.addEventListener('focusin', () => paintAchState(card));
@@ -884,7 +1111,7 @@
 
   window.CwWidgetsExtra = {
     attach(h) { H = h; },
-    readCfg, defs, reseed, tileHTML, allTilesHTML, mount, settingsHTML, wire,
+    readCfg, defs, reseed, seedsNow, seedsPut, tileHTML, allTilesHTML, mount, settingsHTML, wire,
     totalsNow, loadTotals, playText,
   };
 })();

@@ -21,24 +21,33 @@ const sinc = (x) => (x === 0 ? 1 : Math.sin(Math.PI * x) / (Math.PI * x));
 // A resampler to `outRate`. push(frames, inRate): Int16Array of left and right in turn, at the console's rate for
 // this stretch. take(): the frames ready at the device's rate, as an Int16Array of left and right in turn. A new
 // input rate starts a new stretch: what was held of the old one is let out first, so no frame is lost or doubled.
+// The filter's tables, by the two rates, kept for every resampler made here (a game started again makes a new one).
+const TABLES = new Map();
 export function makeResampler(outRate) {
-  let table = null, rate = 0, held = new Float32Array(0), heldFrames = 0, base = 0, place = 0, out = [], outN = 0;
-  // held[i] is input frame base + i; place is the next output frame's place in input frames, from frame 0 of the stretch.
-  const value = (k, ch) => { const i = k - base; return i >= 0 && i < heldFrames ? held[i * 2 + ch] : 0; };
-  // The filter's weights for each phase p (the output frame p / PHASES of a frame past a console frame), tap by tap.
+  // held[(start + i) * 2 + ch] is input frame base + i, for i under heldFrames; the room is reused, moved down or made
+  // larger only when the frames pushed do not fit after it. out: the frames made and not yet taken, outLen samples.
+  let table = null, rate = 0, held = new Float32Array(4096), start = 0, heldFrames = 0, base = 0, place = 0, out = new Int16Array(4096), outLen = 0, outN = 0;
+  // place is the next output frame's place in input frames, from frame 0 of the stretch.
+  const value = (k, ch) => { const i = k - base; return i >= 0 && i < heldFrames ? held[(start + i) * 2 + ch] : 0; };
+  // The filter's weights for each phase p (the output frame p / PHASES of a frame past a console frame), tap by tap;
+  // kept for each input rate met, as they are the same each time.
   const makeTable = () => {
     const cut = Math.min(1, outRate / rate), t = new Float32Array((PHASES + 1) * 2 * TAPS);
     for (let p = 0; p <= PHASES; p++) for (let j = 0; j < 2 * TAPS; j++) { const d = p / PHASES + TAPS - 1 - j; t[p * 2 * TAPS + j] = blackman(d / TAPS) * cut * sinc(cut * d); }
     return t;
   };
+  const put = (v) => {
+    if (outLen === out.length) { const more = new Int16Array(out.length * 2); more.set(out); out = more; }
+    out[outLen++] = v;
+  };
   const emit = (upTo) => {
     const step = rate / outRate;
-    table ??= makeTable();
+    if (!table) { const key = outRate + "/" + rate; table = TABLES.get(key) ?? makeTable(); TABLES.set(key, table); }
     while (place <= upTo) {
       const centre = Math.floor(place), row = Math.round((place - centre) * PHASES) * 2 * TAPS;
       let l = 0, r = 0;
       for (let j = 0, k = centre - TAPS + 1; j < 2 * TAPS; j++, k++) { const w = table[row + j]; l += w * value(k, 0); r += w * value(k, 1); }
-      out.push(Math.max(-32768, Math.min(32767, Math.round(l))), Math.max(-32768, Math.min(32767, Math.round(r))));
+      put(Math.max(-32768, Math.min(32767, Math.round(l)))); put(Math.max(-32768, Math.min(32767, Math.round(r))));
       outN++;
       place += step;
     }
@@ -47,25 +56,31 @@ export function makeResampler(outRate) {
   const settle = () => {
     emit(base + heldFrames - 1 - TAPS);
     const keepFrom = Math.max(base, Math.floor(place) - TAPS + 1), drop = keepFrom - base;
-    if (drop > 0) { held = held.slice(drop * 2); heldFrames -= drop; base = keepFrom; }
+    if (drop > 0) { start += drop; heldFrames -= drop; base = keepFrom; if (!heldFrames) start = 0; }
   };
   const self = {
     push(frames, inRate) {
       if (!(inRate > 0) || !frames.length) return;
       if (rate && Math.abs(inRate - rate) > 1e-9) self.flush();
-      if (!rate) { rate = inRate; base = 0; place = 0; heldFrames = 0; held = new Float32Array(0); }
-      const n = frames.length >> 1, next = new Float32Array((heldFrames + n) * 2);
-      next.set(held.subarray(0, heldFrames * 2)); for (let i = 0; i < n * 2; i++) next[heldFrames * 2 + i] = frames[i];
-      held = next; heldFrames += n;
+      if (!rate) { rate = inRate; base = 0; place = 0; heldFrames = 0; start = 0; }
+      const n = frames.length >> 1;
+      if ((start + heldFrames + n) * 2 > held.length) {
+        if ((heldFrames + n) * 2 <= held.length) held.copyWithin(0, start * 2, (start + heldFrames) * 2);
+        else { const more = new Float32Array(Math.max(held.length * 2, (heldFrames + n) * 2)); more.set(held.subarray(start * 2, (start + heldFrames) * 2)); held = more; }
+        start = 0;
+      }
+      const at = (start + heldFrames) * 2;
+      for (let i = 0; i < n * 2; i++) held[at + i] = frames[i];
+      heldFrames += n;
       settle();
     },
     // The end of a stretch: the frames held are let out against silence after them, as the console's last
     // frames are followed by nothing of this stretch.
     flush() {
       if (rate) emit(base + heldFrames - 1);
-      rate = 0; table = null; heldFrames = 0; held = new Float32Array(0); base = 0; place = 0;
+      rate = 0; table = null; heldFrames = 0; start = 0; base = 0; place = 0;
     },
-    take() { const r = Int16Array.from(out); out = []; return r; },
+    take() { const r = out.slice(0, outLen); outLen = 0; return r; },
     get made() { return outN; },
   };
   return self;

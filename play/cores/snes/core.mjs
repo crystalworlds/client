@@ -48,7 +48,7 @@
  * alone) is still read, and the clock then starts from the host's time.
  */
 import { CoreError } from '../../host/core-api.mjs';
-import { cheatEngine } from '../cheats-core.mjs?v=2.3.0';
+import { cheatEngine } from '../cheats-core.mjs?v=2.3.1';
 
 const WASM_URL = new URL('./snesplay.wasm', import.meta.url);
 

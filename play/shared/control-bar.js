@@ -64,6 +64,8 @@
  *                                 that came here from the Guide menu returns to it (2026-10-14)
  *   statusLog()  (caps.statusLog) show the status line and the log (the small-screen route to
  *                                 them, where the status line is hidden: 2026-10-14)
+ *   statusLogOn()                 true while the Log is open: the Log item is lit (27 Nov 2026)
+ *   statusLogBack()               Back closes the Log drawer (a desk) if open; true if it did (27 Nov 2026)
  *   rotate()  (caps.rotate)       turn the screen (the Lynx); the Rotate item, key R on the page
  *   devices (caps)                [{ id, icon, label }]: a cartridge's own peripherals the core
  *                                 declared (2026-10-15: the Game Boy's tilt sensor and Pocket
@@ -120,9 +122,9 @@
   const DEFAULT_ON = new Set(['gb', 'pm', 'a2600', 'a5200', 'a7800', 'alynx', 'sg1000', 'sms', 'gg', 'n64', 'snes']);   // snes: 23 Nov 2026   // n64: the Nintendo 64, 22 Nov 2026   // the Sega devices: 20 Nov 2026 // GB proven 2026-10-08 (232/232); PM 2026-10-11 (pm-cb run.mjs); the Ataris 2026-10-11 (pm-cb arun.mjs)
   const framed = window.parent && window.parent !== window;
   /* Screenshot -> phone photo library (play/shared/save-image.js), loaded now so it is ready before the tap. */
-  if (!window.CwSaveImage) try { const s = document.createElement('script'); s.src = new URL('save-image.js?v=2.3.0', document.currentScript.src).href; document.head.appendChild(s); } catch (_) {}
+  if (!window.CwSaveImage) try { const s = document.createElement('script'); s.src = new URL('save-image.js?v=2.3.1', document.currentScript.src).href; document.head.appendChild(s); } catch (_) {}
   /* The one save table (play/shared/save-table.js, 8 Nov 2026), loaded now; renderSaves waits for it. */
-  const saveTableReady = window.CwSaveTable ? Promise.resolve() : new Promise(res => { try { const s = document.createElement('script'); s.src = new URL('save-table.js?v=2.3.0', document.currentScript.src).href; s.onload = res; s.onerror = res; document.head.appendChild(s); } catch (_) { res(); } });
+  const saveTableReady = window.CwSaveTable ? Promise.resolve() : new Promise(res => { try { const s = document.createElement('script'); s.src = new URL('save-table.js?v=2.3.1', document.currentScript.src).href; s.onload = res; s.onerror = res; document.head.appendChild(s); } catch (_) { res(); } });
 
   /* ------------------------------------------------------------------ flag */
   /* One bar for every console, in the one play host (2026-10-15): the ?ui= switch is gone. */
@@ -763,6 +765,9 @@
       sw.classList.toggle('active', on);
       sw.setAttribute('aria-pressed', on ? 'true' : 'false');
     }
+    /* Log: lit while the Log drawer (desk) or Log text (phone) is open (27 Nov 2026). */
+    const lg = $b('status');
+    if (lg) { let on = false; try { on = !!(C.statusLogOn && C.statusLogOn()); } catch (_) {} lg.classList.toggle('active', on); lg.setAttribute('aria-pressed', on ? 'true' : 'false'); }
     { const drawn = drawnKeys();
       for (const k of (Array.isArray(caps.consoleKeys) ? caps.consoleKeys : [])) {
         const el = k && k.id ? $b('ck:' + k.id) : null; if (!el) continue;
@@ -1349,7 +1354,9 @@
   function kbd(s) { return String(s).split(/\s{2,}/).map(x => `<span class="cb-kbd">${esc(x)}</span>`).join(' '); }
   /* Swap A/B, through the host (caps.padSwap). */
   function swapOn() { try { return !!(C && C.padSwap && C.padSwap.on()); } catch (_) { return false; } }
-  function swapDoes() { try { return !!(C && C.padSwap && C.padSwap.does()); } catch (_) { return false; } }
+  function swapDoes() { try { return !kioskOn() && !!(C && C.padSwap && C.padSwap.does()); } catch (_) { return false; } }
+  /* Kiosk mode (kiosk.js, 27 Nov 2026): the site's lock, kept in this browser (localStorage gnw.kiosk.v1). */
+  function kioskOn() { try { const v = JSON.parse(localStorage.getItem('gnw.kiosk.v1') || 'null'); return !!(v && v.on && v.hash); } catch (_) { return false; } }
   function swapSeen() { try { return !!(C && C.padSwap && C.padSwap.seen()); } catch (_) { return false; } }
   function swapToggle() {
     try { C.padSwap.set(!C.padSwap.on()); } catch (_) {}
@@ -1510,8 +1517,8 @@
       max: N, shot: cfg.shot, pixelated: w > 0 && w <= 512, rows,
       autos: lastClosed ? [{ key: 'last', label: 'Last closed', sub: 'Saved by itself when you last closed this game', ts: lastClosed.ts, thumb: lastClosed.thumb }] : [],
       selected: slot, focus: focusWhere || null,
-      can: { note: !!(C.states && typeof C.states.setNote === 'function'), transfer: !!caps.transfer, foreign: foreignKind() ? foreignKind().label : '' },
-      on: { select: s => { slot = s; }, load: loadSlot, loadAuto: loadLast, save: saveSlot, del: deleteSlot, note: setNote, exportRow: exportSlot, importRow: importSlot, exportForeign: exportForeignSlot },
+      can: { note: !!(C.states && typeof C.states.setNote === 'function'), transfer: !!caps.transfer, foreign: foreignKind() ? foreignKind().label : '', del: !kioskOn() },
+      on: { select: s => { slot = s; }, load: loadSlot, loadAuto: loadLast, save: saveSlot, del: kioskOn() ? null : deleteSlot, note: setNote, exportRow: exportSlot, importRow: kioskOn() ? null : importSlot, exportForeign: exportForeignSlot },
     });
     renderGameSave(p);
   }
@@ -1532,7 +1539,7 @@
       const fill = () => {
         acts.textContent = '';
         btn('Export', () => exportGameSave(r), 'minor').setAttribute('aria-label', `Export ${r.label}`);
-        btn('Import', () => importGameSave(r, row, fill), 'minor').setAttribute('aria-label', `Import ${r.label}`);
+        if (!kioskOn()) btn('Import', () => importGameSave(r, row, fill), 'minor').setAttribute('aria-label', `Import ${r.label}`);
       };
       fill(); box.appendChild(row);
     }
@@ -2117,6 +2124,8 @@
     if (menu) { closeMenu(true); exited('menu'); return true; }
     if (panel) { closePanel(true); return true; }   // the Print window's paper stays
     if (full) { setFull(false); return true; }
+    // The Log drawer (a desk) closes before the bar is left and before the Pause menu, as any open drawer does (27 Nov 2026).
+    { let shut = false; try { shut = !!(C.statusLogBack && C.statusLogBack()); } catch (_) {} if (shut) { if (bar && bar.contains(document.activeElement)) focusGame(); sync(); return true; } }
     if (bar && bar.contains(document.activeElement)) { focusGame(); exited('bar'); return true; }
     if (toastStep()) return true;                 // a note's button: the first Back focuses it, the next closes the note
     return false;
@@ -2132,6 +2141,7 @@
     if (C || !core || !core.stage) return false;
     C = core;
     try { caps = Object.assign({}, core.caps ? core.caps() : {}); } catch (_) { caps = {}; }
+    if (kioskOn()) { delete caps.settings; delete caps.keys; delete caps.padSwap; delete caps.statusLog; }   // Kiosk mode (kiosk.js, 27 Nov 2026): no Settings, Keys, Swap A/B or Log
     if (caps.saves === true) caps.saves = { slots: 20 };
     document.body.classList.add('cb-on');
     build();

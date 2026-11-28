@@ -385,7 +385,7 @@
     throw lastError;
   }
 
-  async function attemptRequest(method, path, { params, body, anonymous = false, identify = false, timeout = REQUEST_TIMEOUT } = {}) {
+  async function attemptRequest(method, path, { params, body, anonymous = false, identify = false, timeout = REQUEST_TIMEOUT, keepalive = false } = {}) {
     [path, params] = jellyfinRoute(path, params);
     const tail = serverType().prefix + path + qs(params);
     const url = base() + path + qs(params);
@@ -413,7 +413,8 @@
     // REQUEST_TIMEOUT turns that into a status-0 failure, which the retry loop handles.
     const ctrl = new AbortController();
     const timer = setTimeout(() => ctrl.abort(), timeout);
-    const init = () => ({ method, headers, signal: ctrl.signal, body: body === undefined ? undefined : JSON.stringify(body) });
+    // keepalive (26 Nov 2026, the Continue row): an ask sent as the page goes away still reaches the server.
+    const init = () => ({ method, headers, signal: ctrl.signal, body: body === undefined ? undefined : JSON.stringify(body), keepalive: !!keepalive });
     try {
       if (route === '') {
         /* An http:// server on an https page, way not yet known: direct first (see DIRECT FIRST). */
@@ -1634,7 +1635,7 @@
      the pointer and the others slide to make room. Keys, a controller and a TV remote: the handle is
      a stop of its own, and with it focused Up and Down move the row one place (its name says so).
      The order is saved as before (gnw.widgets order) and does what widgetPlaceOrder says. */
-  const WIDGET_SWITCH = { clock: 'w-clock-on', weather: 'w-weather-on', trailer: 'w-trailer-on', facts: 'w-facts-on', quotes: 'w-quotes-on', games: 'w-games-on', cast: 'w-cast-on', stats: 'w-stats-on', image: 'w-image-on', playtime: 'w-playtime-on', achievements: 'w-achievements-on' };
+  const WIDGET_SWITCH = { clock: 'w-clock-on', weather: 'w-weather-on', trailer: 'w-trailer-on', facts: 'w-facts-on', quotes: 'w-quotes-on', games: 'w-games-on', cast: 'w-cast-on', stats: 'w-stats-on', image: 'w-image-on', playtime: 'w-playtime-on', achievements: 'w-achievements-on', quiz: 'w-quiz-on' };
   const keyOfSwitch = id => Object.keys(WIDGET_SWITCH).find(k => WIDGET_SWITCH[k] === id) || '';
   const GRIP_SVG = '<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><g fill="currentColor"><circle cx="9" cy="6" r="1.6"/><circle cx="15" cy="6" r="1.6"/><circle cx="9" cy="12" r="1.6"/><circle cx="15" cy="12" r="1.6"/><circle cx="9" cy="18" r="1.6"/><circle cx="15" cy="18" r="1.6"/></g></svg>';
   function widgetRowName(it) { const n = it.querySelector('.cfg-name'); return (n && n.textContent.trim()) || 'This widget'; }
@@ -2584,6 +2585,60 @@
         #video-body .fp-tip { font-size:13px; }
         #video-body .vmf-menu.fp .vmf-sf { display:flex; }
       }
+      /* OUT OF THE FILTER PANEL (28 Nov 2026; fdDisplayHTML, fjMenuHTML). The Display buttons: icons on the
+         search line left of Filter, a divider before it; hidden while Recent is open, as Filter is. */
+      #video-body .vtb .filter-bar .vdisp { order:1; flex:0 0 auto; display:inline-flex; align-items:center; gap:4px; }
+      #video-body .vtb .filter-bar.vs-open .vdisp { display:none; }
+      #video-body .vtb-btn.vdisp-b { min-width:36px; padding:0 8px; justify-content:center; color:var(--muted); }
+      #video-body .vdisp-b.active { color:var(--accent); border-color:var(--accent); background:rgba(var(--accent-rgb),.14); }
+      #video-body .vdisp-t { position:absolute; width:1px; height:1px; margin:-1px; padding:0; overflow:hidden; clip:rect(0 0 0 0); white-space:nowrap; border:0; }
+      #video-body .vdisp-sep { flex:0 0 auto; width:1px; height:24px; margin:0 2px 0 4px; background:var(--line); }
+      body.gnw-tv #video-body .vdisp-sep { height:30px; }
+      /* The Continue row switch in the Filter head, left of Clear filters (left of the X on the sheet). */
+      #video-body .fp-head .fp-cont { width:auto; flex:0 0 auto; margin:0; min-height:32px; padding:0 10px 0 12px; gap:10px; border:1px solid var(--line); border-radius:8px; font-weight:700; }
+      #video-body .fp-head .fp-cont .fp-sw { margin-left:0; }
+      @media (max-width: 760px), (hover: none) and (pointer: coarse) and (max-width: 1100px) {
+        #video-body .fp-head .fp-cont { min-height:44px; font-size:14px; padding:0 10px; }
+      }
+      @media (max-width: 380px) { #video-body .fp-head .fp-n { display:none; } }
+      /* The Jump to tab: the Systems tab's look, just above it on the right edge (its bottom is the Systems
+         tab's bottom, plus its height, plus 8 px). Its letters open to its left. */
+      #video-body .vtb .view-mode-row > .vj-dd { position:fixed; right:0; z-index:61; bottom:calc(max(88px, calc(13vh + env(safe-area-inset-bottom, 0px))) + 80px); }
+      body.gnw-tv #video-body .vtb .view-mode-row > .vj-dd { bottom:calc(max(88px, calc(13vh + env(safe-area-inset-bottom, 0px))) + 106px); }
+      html.cw-vaultwait #video-body .vj-dd { display:none !important; }
+      #video-body .vj-tab {
+        width:50px; height:52px; margin:0; padding:0 2px 0 6px; box-sizing:border-box;
+        display:flex; flex-direction:column; align-items:center; justify-content:center; gap:1px;
+        color:var(--accent); cursor:pointer; font:inherit;
+        background:rgba(var(--vg-strip-rgb), .22);
+        border:1px solid rgba(var(--accent-rgb), .55); border-right:0; border-radius:14px 0 0 14px;
+        transition:background .15s, border-color .15s, box-shadow .15s;
+      }
+      #video-body .vj-tab .vj-tab-chev { width:14px; height:14px; opacity:.85; filter:drop-shadow(0 1px 2px rgba(0,0,0,.65)); }
+      #video-body .vj-tab .vj-tab-t { font-size:13px; font-weight:800; letter-spacing:.02em; line-height:1; text-shadow:0 0 3px rgba(0,0,0,.9), 0 1px 2px rgba(0,0,0,.65); }
+      :root[data-theme="light"] #video-body .vj-tab { color:var(--accent-ink, var(--accent)); }
+      :root[data-theme="light"] #video-body .vj-tab .vj-tab-t { text-shadow:0 0 2px rgba(255,255,255,.9); }
+      #video-body .vj-tab:focus-visible, #video-body .vj-tab:active, #video-body .vj-tab[aria-expanded="true"] {
+        outline:none; background:var(--vg-strip-bg); border-color:var(--accent); box-shadow:-10px 0 28px -10px rgba(0,0,0,.75); }
+      #video-body .vj-tab:focus-visible { box-shadow:0 0 0 3px rgba(var(--accent-rgb),.45), -10px 0 28px -10px rgba(0,0,0,.75); }
+      @media (hover: hover) and (pointer: fine) { #video-body .vj-tab:hover { background:var(--vg-strip-bg); border-color:var(--accent); } }
+      body.gnw-tv #video-body .vj-tab { width:66px; height:70px; border-radius:18px 0 0 18px; }
+      body.gnw-tv #video-body .vj-tab .vj-tab-t { font-size:17px; }
+      #video-body .vj-menu { top:auto; bottom:0; left:auto; right:calc(100% + 8px); min-width:0; width:max-content; max-width:calc(100vw - 74px); padding:8px; }
+      #video-body .vj-menu[hidden], #video-body .vtb .view-mode-row > .vj-dd[hidden] { display:none; }
+      #video-body .vj-tab.vj-long .vj-tab-t { font-size:10.5px; letter-spacing:0; }
+      body.gnw-tv #video-body .vj-tab.vj-long .vj-tab-t { font-size:14px; }
+      #video-body .vj-menu .vj-az.vj-c5 { grid-template-columns:repeat(5, 52px); }
+      #video-body .vj-menu .vj-az.vj-c1 { grid-template-columns:minmax(160px, auto); }
+      #video-body .vj-menu .vj-az.vj-c1 .vtb-item { justify-content:flex-start; padding:0 12px; }
+      #video-body .vj-menu .vj-az .vtb-item { font-weight:700; }
+      #video-body .vj-h { padding:2px 4px 8px; font-size:11px; font-weight:800; letter-spacing:.12em; text-transform:uppercase; color:var(--muted); }
+      #video-body .vj-menu .vj-az { display:grid; grid-template-columns:repeat(7, 36px); gap:4px; max-height:min(60vh, 440px); overflow-y:auto; overflow-x:hidden; padding:2px; }
+      #video-body .vj-menu .vj-az .vtb-item { justify-content:center; padding:0; min-height:36px; min-width:0; border-radius:8px; background:var(--bg-1); border:1px solid var(--line); }
+      #video-body .vj-menu .vj-az .vtb-item:focus-visible { outline:var(--focus-width,3px) solid var(--focus-ring,#5dc8f0); outline-offset:1px; }
+      @media (pointer: coarse) { #video-body .vj-menu .vj-az { grid-template-columns:repeat(7, 40px); gap:5px; } #video-body .vj-menu .vj-az .vtb-item { min-height:44px; font-size:16px; } }
+      body.gnw-tv #video-body .vj-menu .vj-az { grid-template-columns:repeat(7, 48px); gap:6px; }
+      body.gnw-tv #video-body .vj-menu .vj-az .vtb-item { min-height:48px; font-size:18px; }
       /* THE SYSTEMS MENU'S TOP ROW SINCE 20 NOV 2026: the collections and Close only. */
       #video-body .vgames-menu .vgames-head.vgh-lean, #video-body .vgames-menu.vg-full .vgames-head.vgh-lean { grid-template-columns:minmax(0, 1fr) auto; grid-template-areas:"coll close"; }
       /* SORTING IS TWO ROWS OF CHIPS (19 Oct): "Movies / Shows >" then
@@ -4128,6 +4183,13 @@
                (beside the search box). The toolbar's click handler answers them there. -->
           <!-- NO DISPLAY MENU HERE ANY MORE (22 Oct): its buttons (Movies and shows,
                Widgets, Continue row) are icon buttons in the Systems menu's top row (vgDisplayHTML). -->
+          <!-- JUMP TO (28 Nov 2026: "Jump to moves out of the Filter menu, to a new button on the right
+               edge of the screen, just above the Systems menu button"): a tab fixed above the Systems tab,
+               its choices (the wall's order: letters, years, bands) in a menu beside it, drawn as it opens (fjMenuHTML). -->
+          <span class="vtb-dd vj-dd" data-vdd="jump" hidden>
+            <button type="button" class="vj-tab" data-vdd-btn="jump" aria-haspopup="menu" aria-expanded="false" aria-controls="vtb-menu-jump" title="Jump to" aria-label="Jump to a letter">${svg('<polyline points="15 6 9 12 15 18"/>').replace('<svg ', '<svg class="vj-tab-chev" aria-hidden="true" ')}<span class="vj-tab-t" aria-hidden="true">A-Z</span></button>
+            <div class="vtb-menu vj-menu" id="vtb-menu-jump" role="menu" aria-label="Jump to" hidden></div>
+          </span>
           <!-- SYSTEMS IS THE FOURTH BUTTON (19 Oct; it was an item in Display). -->
           <span class="vtb-dd vgames-wrap" data-vdd="systems">
             <!-- THE SYSTEMS TAB (28 Oct): drawn here, fixed to the right edge of the screen. -->
@@ -4170,6 +4232,10 @@
                THE ONE FILTER SINCE 20 NOV 2026: games and films, always there (games are always on the wall);
                the funnel and, on a wider screen, the word Filter; lit with a number while anything differs
                from the start. See mfMenuHTML(). -->
+          <!-- DISPLAY ON THE SEARCH BAR (28 Nov 2026: "The Display buttons are promoted out of the menu to the
+               search bar, just left of the Filter button, with a divider"): the same data-vart buttons, icons
+               with their names in tooltips and for screen readers; the toolbar's click handler answers them. -->
+          ${fdDisplayHTML()}
           <span class="vtb-dd vmf-dd" data-vdd="mfilter">
             <button type="button" class="vtb-btn fp-btn${fpCount() ? ' vmf-on' : ''}" data-vdd-btn="mfilter" aria-haspopup="menu" aria-expanded="false" aria-controls="vtb-menu-mfilter" title="${VTB_TIPS.mfilter}" aria-label="${fpCount() ? 'Filter: ' + fpCount() + ' on' : 'Filter'}"><span class="vtb-ics" aria-hidden="true">${svg(IC.funnel)}</span>${fpCount() ? '<span class="vmf-n" aria-hidden="true">' + fpCount() + '</span>' : ''}${svg('<polyline points="6 9 12 15 18 9"/>').replace('<svg ', '<svg class="vinfo-caret" aria-hidden="true" ')}</button>
             <div class="vtb-menu vmf-menu fp${fpFilmsGroup() ? '' : ' fp-nofilms'}" id="vtb-menu-mfilter" role="menu" aria-label="Filter" hidden>${mfMenuHTML()}</div>
@@ -4525,6 +4591,7 @@
     const cont = root.querySelector('[data-vcontinue]');
     if (cont && !cont.hidden && cont.classList.contains('active')) on.push('Continue row');
     set(btn('display'), svg(IC.tile), 'Display', 'Display: ' + (on.length ? on.join(', ') : 'nothing shown'));
+    try { fjSync(); } catch {}   // the Jump to tab follows the order (28 Nov 2026)
   }
   const VTB_BACK = new Set(['Escape', 'Esc', 'GoBack', 'BrowserBack', 'XF86Back']);
   // Enter / OK on a Timeline row in the window: its own onkeydown opens the system; the window steps aside.
@@ -4629,14 +4696,24 @@
     if (!btn.closest('.vgames-menu')) { try { vgCloseMenu(); } catch {} }   // Display and Sort open inside the Systems strip (28 Oct)
     syncToolbar();
     if (m.classList.contains('fp') && aboutOpen) { try { aboutSet(false); } catch {} }   // a page window steps aside, as for the search box
-    if (m.classList.contains('vinfo-menu')) { m.classList.toggle('vinfo-fly', !mfSheet()); infoResearch(m, false); }   // the Info menu opens with Emulator Research shut; a fly-out on a PC layout, in place on a phone
+    if (m.classList.contains('vinfo-menu')) { m.classList.toggle('vinfo-fly', !mfSheet()); infoResearch(m, false); }
+    if (m.classList.contains('vj-menu')) m.innerHTML = fjMenuHTML();   // Jump to: the groups of the wall on screen now (28 Nov 2026)   // the Info menu opens with Emulator Research shut; a fly-out on a PC layout, in place on a phone
     m.hidden = false;
     btn.setAttribute('aria-expanded', 'true');
     vtbPlace(m);
-    if (m.classList.contains('fp')) { try { fpDim(!mfSheet()); fpCountsPaint(m); } catch {} }
+    if (m.classList.contains('fp')) { try { fpDim(!mfSheet()); } catch {} }
     const items = vtbItems(m);
-    const it = items.find(x => x.getAttribute('aria-checked') === 'true') || items[0];
+    const it = items.find(x => x.getAttribute('aria-checked') === 'true' && !x.hasAttribute('data-vcontinue')) || items[0];   // the Continue row switch in the Filter head is not where the panel opens (28 Nov 2026)
     if (it) { try { it.focus({ preventScroll: true }); } catch {} }
+    /* OPEN FIRST, COUNT AFTER (28 Nov 2026: "the Filter menu wouldn't open until the wall had fully
+       loaded"). The panel shows at once as it was last drawn; its lists and counts (which read every
+       game on the wall) are drawn afresh just after the first frame, the focused choice kept. */
+    if (m.classList.contains('fp')) requestAnimationFrame(() => setTimeout(() => {
+      if (m.hidden || !m.isConnected) return;
+      m._vmfKeep = true;
+      try { mfPaint(); vtbPlace(m); fpCountsPaint(m); } catch {}
+      m._vmfKeep = false;
+    }, 0));
   }
   /* MENUS IN FRONT OF THE WINDOWS (21 Oct). The bar's menus (Views, Sorting,
      Display, Systems) sit inside the page's stacking box (.container, z-index 1), so the
@@ -5051,7 +5128,7 @@
    *  Sound: none.
    * ===================================================================== */
   let fpTab = null;   // the sheet's tab this visit: order | games | films | display
-  const FP_TABS = [['order', 'Order'], ['games', 'Games'], ['mygames', 'My games'], ['films', 'Films'], ['display', 'Display']];
+  const FP_TABS = [['order', 'Order'], ['games', 'Games'], ['mygames', 'My games'], ['films', 'Films']];   // Display left the panel (28 Nov 2026)
   /* MY GAMES (21 Nov 2026): its column, chips and clear come from mygames.js (statuses, favourites, the two
      tile ticks, the length); a change redraws the wall from the top, as a Systems pick does. */
   const fpMgChips = () => { try { return window.CwMyGames ? window.CwMyGames.chips() : []; } catch { return []; } };
@@ -5167,7 +5244,11 @@
       const c = k === 'games' ? kN : k === 'films' ? fN : k === 'mygames' ? mN : 0;
       return `<button type="button" role="menuitemradio" class="vtb-item fp-tab${fpTab === k ? ' active' : ''}" data-fp-tab="${k}" aria-checked="${fpTab === k}"><span class="vtb-lbl">${l}</span><i class="fp-tc">${c || ''}</i></button>`;
     }).join('');
+    /* THE CONTINUE ROW SWITCH, JUST LEFT OF CLEAR FILTERS (28 Nov 2026); on the sheet, where Clear all is
+       at the foot, it sits left of the close X. */
+    const CR = window.ContinueRow, contOn = !!(CR && CR.enabled && CR.enabled());
     const head = `<div class="fp-top"><div class="fp-head"><span class="fp-title">Filter</span><span class="fp-n" aria-live="polite">${esc(fpHeadText())}</span>
+        ${CR ? fpSwitch('data-vcontinue="1" data-tip="Continue row"', contOn, 'Continue row').replace('class="vtb-item fp-swi', 'class="vtb-item fp-swi fp-cont') : ''}
         <button type="button" role="menuitem" class="vtb-item fp-clear vmf-clear" data-mf="clear"${n ? '' : ' disabled'}><span class="vtb-lbl">Clear filters</span></button>
         <button type="button" class="vmf-x fp-close" data-mf="close" aria-label="Close Filter" title="Close">${FP_X}</button></div>
         <div class="fp-tabs" role="group" aria-label="Groups">${tabs}</div></div>`;
@@ -5230,23 +5311,161 @@
       }
       filmsCol = col('films', 'Films and series', inner);
     }
-    /* 4. Jump to and Display. Jump to works on the films while they are on the wall, else on the
-       games (20 Nov 2026, question 8: A to Z for games on a games-only wall). */
-    const letters = ['#', ...'ABCDEFGHIJKLMNOPQRSTUVWXYZ'];
-    const what = filmsOn ? 'titles' : 'games';
-    const CR = window.ContinueRow, contOn = !!(CR && CR.enabled && CR.enabled());
-    const disp = col('display', 'Jump to and Display', '<div class="fp-h">Jump to</div>'
-      + `<div class="vtb-grid vmf-az" data-cols="7">${letters.map(l => `<button type="button" role="menuitem" class="vtb-item vmf-letter" data-mf-jump="${l}" aria-label="Jump to ${what} starting with ${l === '#' ? 'a number' : l}">${l}</button>`).join('')}</div>`
-      + '<div class="fp-sub">Display</div>'
-      + fpArt('hardware', IC.hardware, 'Live devices') + fpArt('boxart', IC.boxart, 'Box art')
-      + (window.CW_BOX_ART_3D === true ? fpArt('boxart3d', IC.boxart3d, '3D box art') : '')
-      + (CR ? fpSwitch('data-vcontinue="1" data-tip="Continue row"', contOn, 'Continue row') : ''));
-    return head + '<div class="fp-cols">' + order + games + mine + filmsCol + disp + '</div>'
+    /* 4. Jump to and Display LEFT THE PANEL (28 Nov 2026): Jump to is the A-Z tab on the right edge
+       (fjMenuHTML), Display the buttons left of Filter on the search bar (fdDisplayHTML), and the
+       Continue row switch is in the head. */
+    return head + '<div class="fp-cols">' + order + games + mine + filmsCol + '</div>'
       + `<div class="vmf-sf">
         <button type="button" role="menuitem" class="vtb-item vmf-clear" data-mf="clear"${n ? '' : ' disabled'}><span class="vtb-lbl">Clear all</span></button>
         <button type="button" role="menuitem" class="vtb-item vmf-done" data-mf="done"><span class="vtb-lbl">${esc(fpTitlesText(true))}</span></button>
       </div>`;
   }
+  /* =====================================================================
+   *  OUT OF THE FILTER PANEL (28 Nov 2026: "The Filter menu is too complex, and
+   *  its Jump to is so far down you have to scroll to find it").
+   *    - Display: the artwork buttons sit on the search bar just left of Filter, a divider between.
+   *      Icons only at every width (a phone has no room for words); the name is the tooltip and the
+   *      spoken name (the text is there for screen readers, and for the recording director, which
+   *      finds them by name). The same data-vart buttons, so the toolbar's click handler, the quick
+   *      jump (shortcuts.js) and the saved choice (gnw.emby.videoPrefs) are unchanged.
+   *    - Jump to: a tab on the right edge just above the Systems tab. It follows the wall's order
+   *      (28 Nov 2026: "Make Jump to follow the wall's sort"): by name the alphabet, by release date
+   *      or date added the years on the wall, by rating the rating bands, by Most played and Time played
+   *      how long, by Last played when, by My rating the stars. Shuffle has no groups: the tab hides.
+   *      The tab's word says what it jumps by (A-Z, Year, Added, Rating, Hours, When, Stars). Its choices
+   *      open in a menu beside it (the same vtb menu code: mouse, touch, keys, a remote and the pad;
+   *      Escape or B closes onto the tab), worked out as it opens from the list the wall holds now, so
+   *      it answers at once while the wall is still loading. A choice lands on the first tile of that
+   *      group, in the wall's own order (nothing re-sorted); the films while they are on the wall,
+   *      else the games.
+   * ===================================================================== */
+  function fdDisplayHTML() {
+    const b = (mode, ic, title) => `<button type="button" class="vtb-btn vdisp-b${videoState.artMode === mode ? ' active' : ''}" data-vart="${mode}" aria-pressed="${videoState.artMode === mode}" title="${title}">${svg(ic)}<span class="vdisp-t">${title}</span></button>`;
+    return `<span class="vdisp" role="group" aria-label="Display">${b('hardware', IC.hardware, 'Live devices')}${b('boxart', IC.boxart, 'Box art')}`
+      + `${window.CW_BOX_ART_3D === true ? b('boxart3d', IC.boxart3d, '3D box art') : ''}<span class="vdisp-sep" aria-hidden="true"></span></span>`;
+  }
+  /* What the wall is ordered by now, and so what the tab jumps by. */
+  const FJ = {
+    name:     { t: 'A-Z',    a: 'a letter',         cols: 7 },
+    year:     { t: 'Year',   a: 'a year',           cols: 5 },
+    added:    { t: 'Added',  a: 'the year added',   cols: 5 },
+    rating:   { t: 'Rating', a: 'a rating',         cols: 1 },
+    most:     { t: 'Hours',  a: 'how long played',  cols: 1 },
+    time:     { t: 'Hours',  a: 'how long played',  cols: 1 },
+    last:     { t: 'When',   a: 'when last played', cols: 1 },
+    myrating: { t: 'Stars',  a: 'your stars',       cols: 1 },
+  };
+  function fjCtx() {
+    const games = gamesOnlyActive() || !mediaShown();
+    const s = games ? (GAME_SORTS[videoState.gameSort] ? videoState.gameSort : 'random') : (SORTS[videoState.sort] ? videoState.sort : 'random');
+    return { games, s, desc: (games ? videoState.gameSortDir : videoState.sortDir) === 'desc', f: FJ[s] || null };
+  }
+  /* The list on the wall, in its order: the games-only list, or the films (the local list, or while it is
+     still being built the pages the server has answered). */
+  function fjList(c) {
+    if (c.games) return gamesOnlyActive() ? (videoState._gamesOnly || []) : [];
+    return (videoState.cacheReady ? videoState.filtered : videoState.items) || [];
+  }
+  const fjLetter = n => { const ch = String(n || '').trim().charAt(0).toUpperCase(); return ch >= 'A' && ch <= 'Z' ? ch : '#'; };
+  const fjHours = ms => !(ms > 0) ? ['never', 'Not played'] : ms >= 36e6 ? ['h10', '10 hours or more'] : ms >= 36e5 ? ['h1', '1 to 10 hours'] : ['h0', 'Under an hour'];
+  const fjRate = r => { if (!(r > 0)) return ['none', 'Not rated']; if (r < 5) return ['u5', 'Under 5']; const k = Math.min(9, Math.floor(r)); return ['r' + k, k === 9 ? '9 and up' : k + ' to ' + (k + 1)]; };
+  function fjWhen(t) {
+    if (!(t > 0)) return ['never', 'Not played'];
+    const d = Date.now() - t, day = 864e5;
+    const mid = new Date(); mid.setHours(0, 0, 0, 0);
+    if (t >= mid.getTime()) return ['d0', 'Today'];
+    return d < 7 * day ? ['d7', 'This week'] : d < 31 * day ? ['d31', 'This month'] : d < 365 * day ? ['d365', 'This year'] : ['old', 'Earlier'];
+  }
+  /* A tile's group, [key, label], for the order in c. */
+  function fjKeyFn(c) {
+    const s = c.s;
+    if (c.games) {
+      const M = window.CwMyGames;
+      if (s === 'name') return g => { const l = fjLetter(g.dev && g.dev.name); return [l, l]; };
+      if (s === 'year') return g => { const y = String((g.dev && (g.dev.released || g.dev.year)) || '').slice(0, 4); return /^\d{4}$/.test(y) ? [y, y] : ['none', 'No date']; };
+      if (s === 'rating') return g => fjRate(g.dev && g.dev.score10);
+      if (s === 'most') { const t = (window.CwWidgetsExtra && CwWidgetsExtra.totalsNow()) || new Map(); return g => fjHours(t.get(g.dev.id) || 0); }
+      if (s === 'time') return g => fjHours(M ? M.sortValue(g.dev, 'time') : 0);
+      if (s === 'last') return g => fjWhen(M ? M.sortValue(g.dev, 'last') : 0);
+      if (s === 'myrating') return g => { const r = M ? M.sortValue(g.dev, 'myrating') : 0; if (!(r > 0)) return ['none', 'Not rated']; const k = Math.floor(r / 2); return k ? ['s' + k, k === 1 ? '1 star' : k + ' stars'] : ['s0', 'Half a star']; };
+      return null;
+    }
+    if (s === 'name') return it => { const l = fjLetter(it.Name); return [l, l]; };
+    if (s === 'year') return it => { const y = String(it.rel || it.PremiereDate || it.ProductionYear || '').slice(0, 4); return /^\d{4}$/.test(y) ? [y, y] : ['none', 'No date']; };
+    if (s === 'added') return it => { const y = String(it.added || it.DateCreated || '').slice(0, 4); return /^\d{4}$/.test(y) ? [y, y] : ['none', 'No date']; };
+    if (s === 'rating') return it => fjRate(it.CommunityRating);
+    return null;
+  }
+  /* The groups present, in the wall's order, each with the place of its first tile. By name all 27
+     letters are offered (as the A to Z always was); a letter with no titles lands on the next one. */
+  function fjGroups(c) {
+    const list = fjList(c), key = c.f && fjKeyFn(c);
+    const seen = new Map();
+    if (key) for (let i = 0; i < list.length; i++) { const kl = key(list[i]); if (!seen.has(kl[0])) seen.set(kl[0], { k: kl[0], l: kl[1], i }); }
+    if (c.s === 'name') {
+      const abc = ['#', ...'ABCDEFGHIJKLMNOPQRSTUVWXYZ'];
+      const order = c.desc ? abc.slice().reverse() : abc;
+      return order.map((l, n) => { let g = seen.get(l); for (let m = n + 1; !g && m < order.length; m++) g = seen.get(order[m]); return { k: l, l, i: g ? g.i : -1 }; });
+    }
+    return [...seen.values()];
+  }
+  function fjMenuHTML() {
+    const c = fjCtx();
+    if (!c.f) return '';
+    const what = c.games ? 'games' : 'titles';
+    const gs = fjGroups(c);
+    const body = gs.length
+      ? `<div class="vtb-grid vj-az vj-c${c.f.cols}" data-cols="${c.f.cols}">${gs.map(g => `<button type="button" role="menuitem" class="vtb-item vj-k" data-fj="${esc(g.k)}" aria-label="${esc(c.s === 'name' ? 'Jump to ' + what + ' starting with ' + (g.k === '#' ? 'a number' : g.k) : 'Jump to ' + g.l)}">${esc(g.l)}</button>`).join('')}</div>`
+      : `<div class="vmf-note">${videoState._wallHeld || (!c.games && !videoState.cacheReady) ? 'Your ' + what + ' are still loading.' : 'Nothing on the wall to jump to.'}</div>`;
+    return `<div class="vj-h">Jump to ${esc(c.f.a)}</div>${body}`;
+  }
+  /* The tab follows the order: its word, its spoken name, hidden for Shuffle. Cheap (no list read), so it
+     runs whenever the bar is synced and once a second while the page is on screen. */
+  function fjSync() {
+    const b = document.querySelector('#video-body .vj-tab'); if (!b) return;
+    const dd = b.parentElement, c = fjCtx(), hide = !c.f;
+    if (hide && !dd.hidden) {
+      const m = dd.querySelector('.vtb-menu'); if (m && !m.hidden) vtbClose(false);
+      if (document.activeElement === b) { const st = document.querySelector('#video-body .vg-tab'); if (st) { try { st.focus({ preventScroll: true }); } catch {} } }
+    }
+    if (dd.hidden !== hide) dd.hidden = hide;
+    if (hide) return;
+    const t = b.querySelector('.vj-tab-t');
+    if (t && t.textContent !== c.f.t) t.textContent = c.f.t;
+    if (b.classList.contains('vj-long') !== (c.f.t.length > 4)) b.classList.toggle('vj-long', c.f.t.length > 4);
+    const lab = 'Jump to ' + c.f.a;
+    if (b.getAttribute('aria-label') !== lab) b.setAttribute('aria-label', lab);
+  }
+  setInterval(() => { if (!document.hidden) { try { fjSync(); } catch {} } }, 1000);
+  function fjJump(key) {
+    const c = fjCtx(), list = fjList(c);
+    const g = c.f ? fjGroups(c).find(x => x.k === key) : null;
+    if (!g || g.i < 0 || !list[g.i]) {
+      videoToast(videoState._wallHeld || (!c.games && !videoState.cacheReady) ? 'Still loading. Try again in a moment.' : 'Nothing there to jump to.', false);
+      return;
+    }
+    vtbClose(false);
+    const it = list[g.i];
+    fpLand(c.games ? '.device-card[data-id="' + CSS.escape(it.dev.id) + '"]' : '.video-card:not(.trailer)[data-id="' + CSS.escape(it.Id) + '"]', g.i, list.length);
+  }
+  document.addEventListener('click', (ev) => {
+    const b = ev.target && ev.target.closest ? ev.target.closest('#video-body .vj-menu [data-fj]') : null;
+    if (b && !b.disabled) fjJump(b.getAttribute('data-fj'));
+  });
+  /* The letters by place, seven to a row: Up and Down a row, Left and Right one letter; the edges stay. */
+  window.addEventListener('keydown', (ev) => {
+    if (!/^Arrow(Up|Down|Left|Right)$/.test(ev.key) || ev.ctrlKey || ev.metaKey || ev.altKey) return;
+    const t = ev.target, grid = t && t.closest ? t.closest('#video-body .vj-menu .vtb-grid') : null; if (!grid) return;
+    const items = vtbItems(grid), k = items.indexOf(t), n = Number(grid.dataset.cols) || 7;
+    if (k < 0) return;
+    ev.preventDefault(); ev.stopImmediatePropagation();
+    let j = k;
+    if (ev.key === 'ArrowUp') j = k - n; else if (ev.key === 'ArrowDown') j = k + n;
+    else if (ev.key === 'ArrowLeft') j = k % n ? k - 1 : k; else j = (k % n < n - 1) ? k + 1 : k;
+    if (ev.key === 'ArrowDown' && j >= items.length && Math.floor(k / n) < Math.floor((items.length - 1) / n)) j = items.length - 1;   // a short last row: its last letter
+    if (j < 0 || j >= items.length) return;
+    try { items[j].focus({ preventScroll: true }); items[j].scrollIntoView({ block: 'nearest' }); } catch {}
+  }, true);
   /* The sheet (4 Nov 2026): the same test as its CSS rule, and the foot's "Show N titles". */
   function mfSheet() { try { return window.matchMedia('(max-width: 760px), (hover: none) and (pointer: coarse) and (max-width: 1100px)').matches; } catch { return false; } }
   function mfShowLabel() { return fpTitlesText(true); }
@@ -5332,6 +5551,7 @@
   /* After the kinds of game, the systems or the films' on and off change (vgSyncMenu, updateStrips):
      the button, the chips and an open panel follow, in place where they can. */
   function fpSync() {
+    try { fjSync(); } catch {}
     fpButtonPaint();
     fpChipsPaint();
     const m = document.querySelector('#video-body .vmf-menu');
@@ -5512,8 +5732,7 @@
     if (!btn || !btn.getClientRects().length) return false;
     const m = btn.parentElement && btn.parentElement.querySelector(':scope > .vtb-menu');
     if (m && !m.hidden) return true;
-    mfPaint();
-    vtbOpen(btn);
+    vtbOpen(btn);   // it draws its lists afresh just after opening (28 Nov 2026)
     return true;
   }
   function fpToggle() {
@@ -5524,9 +5743,8 @@
   }
   /* The lists are drawn fresh as the button is reached (pointer down, or focus from keys or a
      remote), so they always show the library on screen; the vtb code then opens the menu. */
-  const mfFresh = (ev) => { const t = ev.target; if (t && t.closest && t.closest('[data-vdd-btn="mfilter"]')) { const m = document.querySelector('#video-body .vmf-menu'); if (!m || m.hidden) mfPaint(); } };
-  document.addEventListener('pointerdown', mfFresh, true);
-  document.addEventListener('focusin', mfFresh, true);
+  /* (28 Nov 2026: no longer on pointer down and focus: that drew everything before the press could open
+     it, and arrowing past the button drew it too. vtbOpen draws it just after opening.) */
   /* THE PANEL BY PLACE (4 Nov 2026 for the sheet; 20 Nov for the whole panel). Its tags wrap, its
      letters are seven to a row and its groups stand side by side, so moving through the list in
      order lands on the wrong control. Up and Down go to the nearest control in the row above or
@@ -6625,12 +6843,155 @@
     return _poolMemo;
   }
   let _poolKeepWired = false;
+  /* variants.js keeps its own indexes (which game each title belongs to, the best copy present) while the key handed
+     to it stays the same object. That key is now the same for as long as nothing the shelves are made
+     from has changed (_poolKeepKey: the same count of changes as the kept pools below); it used to be the search's
+     look-up only, so each draw built them again (about 0.1 s each with a big library). */
+  function _poolKeepWire() {
+    if (!_poolKeepWired && window.Variants && typeof window.Variants.keepIndexWith === 'function') { _poolKeepWired = true; window.Variants.keepIndexWith(() => _poolKeepKey()); }
+  }
   function _poolMemoStart() {
     /* variants.js keeps its own per-turn indexes for as long as this look-up stands. */
-    if (!_poolKeepWired && window.Variants && typeof window.Variants.keepIndexWith === 'function') { _poolKeepWired = true; window.Variants.keepIndexWith(() => _poolMemoLive()); }
+    _poolKeepWire();
     if (!_poolMemoLive()) _poolMemo = { t: performance.now(), n: _poolMemoN(), m: new Map() }; else _poolMemo.t = performance.now();
   }
-  function _poolMemoDrop() { _poolMemo = null; }
+  /* only: the catalogues that changed ('gb', 'nes', 'atari', 'pm'); [] for nothing on a shelf (a version
+     table, whose landing the kept pools see for themselves, or the years). Left out: everything may have changed. */
+  function _poolMemoDrop(only) {
+    _poolMemo = null; _poolGen++;   // _poolGen: see _poolScope
+    try { _sysWarmSoon(); } catch (_) {}
+    if (Array.isArray(only)) { for (const c of only) _poolCatRev[c] = (_poolCatRev[c] | 0) + 1; } else _poolRev++;
+  }
+  /* EACH SYSTEM'S GAMES KEPT BETWEEN DRAWS (28 Nov 2026). Each draw still read every shelf
+     once (about 0.35 s on a 41,700 file library), and a cold load draws or counts 5 or more times as the lists land.
+     Now a system's games (its shelf read, with My games, and then one tile per game) are kept and worked out again
+     only when something they are made from has changed: its own catalogue (a list landed for it, or the length of
+     its catalogue), anything at all (a change that does not say what it changed: a pack, a vault, the types table),
+     a version table (Variants.version), what the game servers can reach (CWS.rev), the unsupported and repairs lists,
+     or My games. The big shelves only (the Game Boys, the NES family and the Atari family, Sega, Nintendo 64 and
+     Super Nintendo); the small ones (Game & Watch, Pokemon mini, R.O.B.) are read each time as before.
+       window.__cwPoolCheck (set by a test) works every kept answer out afresh as well and logs any difference
+     in window.__cwPoolCheckLog. */
+  let _poolRev = 0;
+  const _poolCatRev = {};
+  const _sysKept = new Map();
+  function _sysSource(id) {
+    try {
+      if (id === 'gb' || id === 'gbc' || id === 'sgb') return ['gb', typeof GAME_BOY !== 'undefined' ? GAME_BOY : null];
+      if (id === 'nes' || id === 'famicom' || id === 'fds') return ['nes', typeof NES !== 'undefined' ? NES : null];
+      if (id === 'pm' || id === 'gnw' || id === 'tj' || id === 'twin' || id === 'rob') return null;
+      return ['atari', typeof ATARI !== 'undefined' ? ATARI : null];
+    } catch (_) { return null; }
+  }
+  function _sysSig(src) {
+    let cws = -1, uns = -1, rep = -1;
+    try { cws = window.CWS && typeof CWS.rev === 'function' ? CWS.rev() : -1; } catch (_) {}
+    try { uns = window.CWSUnsupported ? (CWSUnsupported.isReady ? 1 : 0) : -1; } catch (_) {}
+    try { rep = (self.CWSRepairAlias ? 1 : 0) + (window.CWSRepair ? 2 : 0); } catch (_) {}
+    return _poolRev + ':' + (_poolCatRev[src[0]] | 0) + ':' + (src[1] ? src[1].length : -1) + ':' + (window.Variants ? window.Variants.version : -1) + ':' + cws + ':' + uns + ':' + rep + _mgSig();
+  }
+  let _poolKeepObj = null, _poolKeepSig = '';
+  function _poolKeepKey() {
+    let n = -1; try { n = typeof ALL_DEVICES !== 'undefined' ? ALL_DEVICES.length : -1; } catch (_) {}
+    const g = _sysSig(['', { length: n }]) + '|' + JSON.stringify(_poolCatRev);
+    if (g !== _poolKeepSig || !_poolKeepObj) { _poolKeepSig = g; _poolKeepObj = {}; }
+    return _poolKeepObj;
+  }
+  /* After a change, the kept pools are worked out again in the page's idle moments, one system (and one step) at a
+     time, so the next draw or count finds them ready instead of doing it all in one block. */
+  let _sysWarmT = 0;
+  function _sysWarmSoon() {
+    if (_sysWarmT) return;
+    _sysWarmT = setTimeout(() => {
+      _sysWarmT = 0;
+      const steps = [];
+      for (const s of GAME_SYSTEMS) if (_sysSource(s.id)) steps.push(() => s.rawPool(), () => { const p = s.pool(); if (p.length && window.Variants && Variants.counts) Variants.counts(p[0]); });
+      let i = 0;
+      const next = () => { if (i < steps.length) (window.requestIdleCallback ? requestIdleCallback(run, { timeout: 400 }) : setTimeout(run, 0)); };
+      const run = () => { if (_sysWarmT) return; const f = steps[i++]; try { _poolKeepWire(); f(); } catch (_) {} next(); };
+      next();
+    }, 120);
+  }
+  /* The steps that would work out again each kept pool that is stale now, rawPool before pool. */
+  function _sysStaleSteps() {
+    const out = [];
+    try {
+      for (const s of GAME_SYSTEMS) {
+        const src = _sysSource(s.id); if (!src || !src[1]) continue;
+        const sig = _sysSig(src), r = _sysKept.get(s.id + 'r'), p = _sysKept.get(s.id + 'p');
+        if (!r || r.sig !== sig) out.push(() => s.rawPool());
+        if (!p || p.sig !== sig) out.push(() => s.pool());
+      }
+      if (out.length) out.push(() => { for (const s of GAME_SYSTEMS) { if (!_sysSource(s.id)) continue; const p = s.pool(); if (p.length && window.Variants && Variants.counts) { Variants.counts(p[0]); return; } } });
+    } catch (_) {}
+    return out;
+  }
+  /* Run them, each in a task of its own, then cb (in a task of its own too). */
+  const _taskSoon = f => { try { const c = new MessageChannel(); c.port1.onmessage = () => { c.port1.close(); f(); }; c.port2.postMessage(0); } catch (_) { setTimeout(f, 0); } };
+  function _sysWarmThen(cb) {
+    const steps = _sysStaleSteps();
+    if (!steps.length) { cb(); return; }
+    let i = 0;
+    let rounds = 1;
+    const go = () => {
+      if (i < steps.length) { try { _poolKeepWire(); steps[i++](); } catch (_) {} _taskSoon(go); return; }
+      /* A list still being read in pieces can make some stale again meanwhile: up to three rounds. */
+      if (rounds < 3) { const more = _sysStaleSteps(); if (more.length) { rounds++; steps.push(...more); _taskSoon(go); return; } }
+      cb();
+    };
+    _taskSoon(go);
+  }
+  function _sysKeep(s, kind, make) {
+    const src = _sysSource(s.id);
+    if (!src || !src[1]) return make();
+    const sig = _sysSig(src), k = _sysKept.get(s.id + kind);
+    if (k && k.sig === sig) {
+      if (window.__cwPoolCheck) {
+        const fresh = make(), a = k.v.map(d => d && d.id).join(','), b = fresh.map(d => d && d.id).join(',');
+        if (a !== b) (window.__cwPoolCheckLog = window.__cwPoolCheckLog || []).push({ sys: s.id, kind, kept: k.v.length, fresh: fresh.length, at: Math.round(performance.now()) });
+        else window.__cwPoolCheckOk = (window.__cwPoolCheckOk | 0) + 1;
+      }
+      return k.v.slice();
+    }
+    const v = make();
+    if (!Array.isArray(v)) return v;
+    _sysKept.set(s.id + kind, { sig, v });
+    return v.slice();
+  }
+  /* ONE LOOK AT THE SHELVES PER DRAW (28 Nov 2026). Reported: "the site seems really slow now
+     loading ... I couldn't load the filter menu until the wall was fully loaded". Measured on a 41,700 file
+     library (stand-in game server, desk 1600x1000): each draw of the wall read every shelf again for every
+     game cell (gameTileFor asks gamePool twice a cell), and the systems menu read them again per system, so one
+     repaint held the page for up to 3.1 s and the first tiles waited 15.9 s. Nothing on a shelf can change
+     inside one synchronous draw, so the memo the search uses is held for the length of that one call and let go
+     at its end (unless a search's own look-up already stands, which is then left as it is).
+       CLOSING AN ACTOR OR A BOX SET (reported: opening is quick, closing takes a long time; measured 3.5 to 4.9 s,
+     one long task) draws the wall again from the same shelves: the last draw's look-up is used again then, when
+     nothing has let the shelves go since (every change that can alter a shelf calls _poolMemoDrop, which counts
+     in _poolGen) and it is under two minutes old. */
+  let _poolGen = 0, _poolLast = null, _poolReturn = false;
+  function _poolScope(fn) {
+    const back = _poolReturn; _poolReturn = false;
+    if (_poolMemoLive()) return fn();
+    const l = _poolLast;
+    if (back && l && l.gen === _poolGen && l.memo.n === _poolMemoN() && performance.now() - l.at < 120000) { _poolMemo = l.memo; _poolMemo.t = performance.now(); }
+    else _poolMemoStart();
+    const mine = _poolMemo;
+    try { return fn(); } finally { if (_poolMemo === mine) { _poolMemo = null; _poolLast = { gen: _poolGen, memo: mine, at: performance.now() }; } }
+  }
+  /* The Quiz's games (28 Nov 2026): each question asked for the whole games pool two or three times,
+     about 0.45 s each on that library, so a question every few seconds held the page again and again. The
+     list is kept for 30 s, and read again at once when the shelves or the systems picked change. */
+  let _quizGamesMemo = null;
+  function _quizGamesNow() {
+    const g = getWidgetCfg().games;
+    const k = _poolMemoN() + '|' + JSON.stringify([g.systems, g.series, gameTypesOn(), _gameTypeOf ? _gameTypeOf.size : -1]) + _mgSig();
+    const now = performance.now(), m = _quizGamesMemo;
+    if (m && m.k === k && now - m.t < 30000) return m.v.slice();
+    const v = gamePool('ambient').map(x => x && x.dev).filter(Boolean);
+    _quizGamesMemo = { k, t: now, v };
+    return v.slice();
+  }
   /* Read the shelves as typing starts (the box opened for typing, or emptied while typing), so
      the first letter's results do not wait for them either. */
   let _poolWarmT = 0;
@@ -6656,8 +7017,8 @@
   const _mgSig = () => (window.CwMyGames ? '|' + window.CwMyGames.sig() : '');
   GAME_SYSTEMS.forEach(s => {
     const raw = s.pool;
-    s.rawPool = () => _poolMemoGet('r|' + s.id + _mgSig(), () => (window.CwMyGames ? window.CwMyGames.extend(s.id, raw()) : raw()));
-    s.pool = () => _poolMemoGet('p|' + s.id + _mgSig(), () => { const r = s.rawPool(); return window.Variants ? window.Variants.collapse(r) : r; });
+    s.rawPool = () => _poolMemoGet('r|' + s.id + _mgSig(), () => _sysKeep(s, 'r', () => (window.CwMyGames ? window.CwMyGames.extend(s.id, raw()) : raw())));   // kept between draws (_sysKeep)
+    s.pool = () => _poolMemoGet('p|' + s.id + _mgSig(), () => _sysKeep(s, 'p', () => { const r = s.rawPool(); return window.Variants ? window.Variants.collapse(r) : r; }));
   });
   /* THE GAME & WATCH FAMILY IS THREE SYSTEM IDS, NOT ONE.
      `gnw` is the LCD catalogue, `twin` the two TFT anniversary units and `tj`
@@ -6771,9 +7132,10 @@
     /* The order of importance set in Settings, Widgets (8 Nov 2026); null: never set. */
     _wcfg.order = (c.order && Array.isArray(c.order.list) && c.order.list.length) ? c.order.list.filter(k => typeof k === 'string') : null;
     /* Image and Play time (8 Nov 2026): off by default, each with a size (widgets-extra.js). */
-    { const X = extraW(); const e = X ? X.readCfg(c) : { image: { on: false, list: [] }, playtime: { on: false, every: 30, size: '1', games: [] }, achievements: { on: false, every: 30, size: '2' } };
+    { const X = extraW(); const e = X ? X.readCfg(c) : { image: { on: false, list: [] }, playtime: { on: false, every: 30, size: '1', games: [] }, achievements: { on: false, every: 60, size: '2' }, quiz: { on: false, every: 30, size: '1' } };
       _wcfg.image = e.image; _wcfg.playtime = e.playtime;
-      _wcfg.achievements = e.achievements || { on: false, every: 30, size: '2' }; }   // RetroAchievements (23 Nov 2026, widgets-extra.js)
+      _wcfg.achievements = e.achievements || { on: false, every: 60, size: '2' };   // RetroAchievements (23 Nov 2026, widgets-extra.js; 1 in 60 from 27 Nov)
+      _wcfg.quiz = e.quiz || { on: false, every: 30, size: '1' }; }   // Quiz (27 Nov 2026, widgets-extra.js)
     /* R.O.B. IS A SYSTEM NOW (22 Oct; see ROB_SYSTEM). The old filter stored him as the
        series 'rob' over the NES and Famicom shelves; a choice saved that way is read as the system. */
     { const g = _wcfg.games;
@@ -6799,6 +7161,14 @@
         /* The wall drawn again where it is, as a settings change previews (Achievements coming or going, 23 Nov 2026). */
         rerender: () => saveWidgetCfg({}),
         mostOn: () => videoState.gameSort === 'most',
+        /* The Quiz (27 Nov 2026): what the wall shows now. Films and shows of the area on screen, only
+           while Movies is on (quiz: 'general' in WIDGET_CONTENT, so it decides its own sources here);
+           the games' tiles only while games are shown. Directors through the widgets' lane, a few
+           titles a request; a press opens the film's drawer as its tile does. */
+        quizFilms: () => (mediaShown() && videoState.cacheReady && Array.isArray(videoState.filtered)) ? videoState.filtered : [],
+        quizGames: () => (gamesShown() && getWidgetCfg().games.on) ? _quizGamesNow() : [],
+        quizPeople: ids => _bgOne(() => getListBg(`/Users/${session.userId}/Items`, listParams({ Ids: ids.join(','), Fields: 'People', EnableImages: false, EnableUserData: false }), WIDGET_READ)).then(r => (r && r.items) || []),
+        openFilm: id => openVideo(id),
       });
     }
     return X || null;
@@ -6869,7 +7239,7 @@
      lists the widgets in that order. Trailer playback is a film playing its trailer, not a cell of
      its own, so its place changes nothing on the board. With no order saved, everything is placed
      exactly as before: clock, weather, facts, quotes, stats, cast, then Image and Play Time. */
-  const WIDGET_LIST_ORDER = ['clock', 'weather', 'trailer', 'facts', 'quotes', 'games', 'cast', 'stats', 'image', 'playtime', 'achievements'];
+  const WIDGET_LIST_ORDER = ['clock', 'weather', 'trailer', 'facts', 'quotes', 'games', 'cast', 'stats', 'image', 'playtime', 'achievements', 'quiz'];
   const widgetGroupOf = k => (String(k).indexOf('img:') === 0 ? 'image' : k);
   function widgetListOrder() {
     const o = getWidgetCfg().order;
@@ -6893,7 +7263,7 @@
      playback, Film facts (its On This Day lines are the library's), Collection stats, Cast. The
      Widgets switch and each widget's own switch still apply on top. Places in the cycle are not
      moved (getWidgetOffsets), so a widget comes back where it was. */
-  const WIDGET_CONTENT = { clock: 'general', weather: 'general', quotes: 'general', image: 'general', playtime: 'games', achievements: 'games', trailer: 'films', facts: 'films', stats: 'films', cast: 'films' };
+  const WIDGET_CONTENT = { clock: 'general', weather: 'general', quotes: 'general', image: 'general', playtime: 'games', achievements: 'games', quiz: 'general', trailer: 'films', facts: 'films', stats: 'films', cast: 'films' };
   const widgetContentGroup = k => WIDGET_CONTENT[widgetGroupOf(k)] || 'general';
   function widgetContentShown(k) {
     const g = widgetContentGroup(k);
@@ -7097,7 +7467,7 @@
   /* A held-back search redraws once the tables it waited for have landed. */
   let _searchHeld = false, _searchHeldT = 0;
   window.addEventListener('gnw-variants', () => {
-    _poolMemoDrop();   // a version table landed: the shelves are read again (_poolMemo)
+    _poolMemoDrop([]);   // a version table landed: the shelves are read again (_poolMemo); the kept pools see the new version
     if (!_searchHeld) return;
     clearTimeout(_searchHeldT);
     _searchHeldT = setTimeout(() => { try { if (videoState.search && isVideoPageActive()) repaintGameShelf(true); } catch (e) {} }, 80);
@@ -7443,7 +7813,7 @@
   let _gameTypeOf = null;   // first 10 hex of the SHA-256 -> category; null until the table lands
   (function loadGameTypes() {
     if (typeof fetch !== 'function' || typeof DecompressionStream !== 'function') return;
-    fetch('firmware/compat/types.json.gz?v=2.3.0-snessite').then(r => {
+    fetch('firmware/compat/types.json.gz?v=2.3.1').then(r => {
       if (!r.ok) throw new Error('HTTP ' + r.status);
       return new Response(r.body.pipeThrough(new DecompressionStream('gzip'))).json();
     }).then(doc => {
@@ -7460,7 +7830,18 @@
   })();
   /* The type box a tile belongs to. Tile ids carry the file's SHA-256 after "-x"; a tile without
      one (a Game & Watch unit, a named Game Boy title) is a commercial release. */
+  /* Kept per title while the types table and the version tables stay the same: asked for every
+     game on every shelf at each count and draw. */
+  const _gtKept = new WeakMap();
   function gameTypeKey(d) {
+    if (!d || typeof d !== 'object') return _gameTypeKeyNow(d);
+    const v = window.Variants ? window.Variants.version : -1, k = _gtKept.get(d);
+    if (k && k.a === _gameTypeOf && k.v === v && k.id === d.id) return k.k;
+    const r = _gameTypeKeyNow(d);
+    _gtKept.set(d, { a: _gameTypeOf, v, id: d.id, k: r });
+    return r;
+  }
+  function _gameTypeKeyNow(d) {
     const m = /-x([0-9a-f]{10})/i.exec((d && d.id) || '');
     /* pmOwnType: a Pokemon mini file with no catalogue game says its own kind (index.html _pmOwnFileDevice). */
     /* A FILE NO TABLE KNOWS IS UNKNOWN (9 Nov 2026 Homebrew; 10 Nov Unknown, its own type): its fingerprint is in no
@@ -7488,8 +7869,17 @@
     return t.includes('!unknown') ? t.filter(x => x !== '!unknown' && x !== 'unknown') : (t.includes('unknown') ? t : t.concat('unknown')); };
   /* Is a game we have not tested on the wall: in a system asked for, whatever the type boxes say (so the box that brings
      it back stays in reach while it is turned off). Only a -x file the types table does not hold is asked further. */
+  /* Asked several times as the Filter panel or its button is drawn: one answer for 750 ms (28 Nov 2026). */
+  let _vgUnkMemo = null;
   function vgUnknownOnWall() {
     if (!_gameTypeOf) return false;
+    const sig = JSON.stringify(getWidgetCfg().games.systems) + '|' + _gameTypeOf.size, now = performance.now();
+    if (_vgUnkMemo && _vgUnkMemo.sig === sig && now - _vgUnkMemo.at < 750) return _vgUnkMemo.v;
+    const v = _vgUnknownNow();
+    _vgUnkMemo = { sig, at: now, v };
+    return v;
+  }
+  function _vgUnknownNow() {
     const want = getWidgetCfg().games.systems;
     for (const s of GAME_SYSTEMS) {
       if (want && !want.includes(s.id)) continue;
@@ -7656,7 +8046,7 @@
       if (k === 'games') gamesFlip = true;
     }
     if (changed) {
-      if (gamesFlip) reseedAmbientTiles();
+      if (gamesFlip) { reseedAmbientTiles(); wallAreaDrop(); }   // a new hand, not the area kept (26 Nov 2026)
       document.querySelectorAll('[data-vshow]').forEach(x => {
         const k = x.dataset.vshow, on = k === 'media' ? mediaShown() : k === 'widgets' ? widgetsShown() : !!videoState.show[k];
         x.classList.toggle('active', on); x.setAttribute('aria-pressed', String(on));
@@ -8219,6 +8609,24 @@
      name...). Which clips are still: firmware/site/still-clips.json (tools/still-clips/build.mjs, from
      the capture runs' STATIC readings), fetched once, and only while the setting is on. A tile not
      in it (a new clip, a Pokemon mini or Game & Watch unit, a catalogue id) counts as animated. */
+  /* FAVOURITES APPEAR FIRST IN SEARCH (29 Nov 2026). Settings > Configurations, on by default (localStorage
+     gnw.searchFavFirst, on unless '0'). A search's games list your My games favourites first, and its films and
+     series list your media server favourites first, each group in the order it had (a stable split). Search
+     results only: the wall is never reordered by it. */
+  const SEARCH_FAV_KEY = 'gnw.searchFavFirst';
+  const searchFavFirstOn = () => { try { return localStorage.getItem(SEARCH_FAV_KEY) !== '0'; } catch { return true; } };
+  function favFirst(arr, isFav) {
+    if (!searchFavFirstOn() || !arr || arr.length < 2) return arr;
+    const a = [], b = [];
+    for (const x of arr) (isFav(x) ? a : b).push(x);
+    return a.length && b.length ? a.concat(b) : arr;
+  }
+  const gameIsFav = g => { try { const M = window.CwMyGames; return !!(M && M.viewOf && g && g.dev && M.viewOf(g.dev).favourite); } catch { return false; } };
+  const filmIsFav = it => !!(it && (it.fav || (it.UserData && it.UserData.IsFavorite)));
+  function setSearchFavFirst(on) {
+    try { if (on) localStorage.removeItem(SEARCH_FAV_KEY); else localStorage.setItem(SEARCH_FAV_KEY, '0'); } catch {}
+    if (videoState.search && isVideoPageActive() && document.getElementById('video-grid')) refreshGrid();
+  }
   const PREF_ANIM_KEY = 'gnw.preferAnimated';
   let _stillSet = null, _stillP = null;
   const preferAnimatedOn = () => { try { return localStorage.getItem(PREF_ANIM_KEY) === '1'; } catch { return false; } };
@@ -8636,7 +9044,7 @@
   /* The Sega 8-bit family joins (20 Nov 2026): 2D covers only, named by the variant group's representative
      the same way (its tables sg1000, mastersystem, gamegear in variants.js), one bucket per console. */
   const ATARI_ART_SERIES = { a2600: 'atari2600', a5200: 'atari5200', a7800: 'atari7800', alynx: 'atarilynx', sg1000: 'sg1000', sms: 'mastersystem', gg: 'gamegear', n64: 'n64', snes: 'snes' };   // n64: 22 Nov 2026; snes: 23 Nov 2026
-  ATARI_ART_SERIES.n64dd = 'n64dd';   // the 64DD's disks (26 Nov 2026): their own series, the Nintendo 64's covers (ATARI_ART_BASES.n64dd below)
+  ATARI_ART_SERIES.n64dd = 'n64dd';   // the 64DD's disks (26 Nov 2026): their own series and, since the same day, their own covers (ATARI_ART_BASES.n64dd below)
   const ATARI_ART_SEL = Object.values(ATARI_ART_SERIES)
     .map(s => '#video-grid .device-card[data-series="' + s + '"]:not([data-gbart])').join(',');
   const ATARI_ART_BASES = {
@@ -8663,8 +9071,13 @@
     snes: Object.assign({ boxart: 'https://pub-fb9d36bc6e4444f9a39418933369b83f.r2.dev', boxart3d: '' },     // snes-covers-2d (2026-11-23)
       (window.__coverArtBase && window.__coverArtBase.snes) || {}),
   };
-  ATARI_ART_BASES.n64dd = ATARI_ART_BASES.n64;   // a disk's id is n64-x..., so ATARI_ART_ID_RE below still picks the n64 bucket
+  /* The 64DD (26 Nov 2026: its own system on disk and in R2, as the Disk System): a disk tile (data-series n64dd) keeps its
+     n64-x id, and its box comes from the 64DD's own bucket under the same name (atariArtBase below). */
+  ATARI_ART_BASES.n64dd = Object.assign({ boxart: 'https://pub-48c8443d1dd844279db16c2fae1f52ef.r2.dev', boxart3d: '' },   // 64dd-covers-2d
+    (window.__coverArtBase && window.__coverArtBase.n64dd) || {});
   const ATARI_ART_ID_RE = /^(a2600|a5200|a7800|alynx|sg1000|sms|gg|n64|snes)-x[0-9a-f]{12}$/;
+  /* The bucket set for a tile: its id's prefix, except a 64DD disk's tile (data-series n64dd), the 64DD's own (26 Nov 2026). */
+  const atariArtBase = (card, m) => ATARI_ART_BASES[m[1] === 'n64' && card.dataset.series === 'n64dd' ? 'n64dd' : m[1]];
   /* The art id of a Sega tile: its variant group's representative (undefined while the table loads). */
   const SEGA8_ART_TABLE = { sg1000: 'sg1000', sms: 'mastersystem', gg: 'gamegear', n64: 'n64', snes: 'snes' };   // the Nintendo 64 is named the same way (22 Nov 2026)
   function sega8ArtId(own) {
@@ -8847,7 +9260,7 @@
     let base = '';
     if (fam === 'nes') base = (NES_ART_SHELVES[NES_SERIES_SHELF[series] || 'nes'] || {}).boxart || '';
     else if (fam === 'pm') base = PM_ART_BASE.boxart || '';
-    else if (fam === 'atari') { const m = ATARI_ART_ID_RE.exec(card.dataset.id || ''); base = (m && ATARI_ART_BASES[m[1]].boxart) || ''; }
+    else if (fam === 'atari') { const m = ATARI_ART_ID_RE.exec(card.dataset.id || ''); base = (m && atariArtBase(card, m).boxart) || ''; }
     else base = (series === 'game-boy-color' ? GBC_ART_BASE : GB_ART_BASE).boxart || '';
     return base ? base.replace(/\/$/, '') + '/' + GENERIC_ART_NAME : '';
   }
@@ -9008,7 +9421,7 @@
   function paintAtariArt(card, mode) {
     const own = card.dataset.id || '';
     const m = ATARI_ART_ID_RE.exec(own);
-    const base = ((m && ATARI_ART_BASES[m[1]][mode]) || '').replace(/\/$/, '');
+    const base = ((m && atariArtBase(card, m)[mode]) || '').replace(/\/$/, '');
     const box = card.querySelector(':scope > .img');
     if (!base || !box || !card.isConnected) return;
     let id = own;
@@ -11453,6 +11866,7 @@
     }
     arr = mfFilter(mediaFilter(arr));   // Filters menu (24 Oct)
     sortFiltered(arr);
+    if (q) arr = favFirst(arr, filmIsFav);   // a search: favourites first (29 Nov 2026)
     if (_broughtTitles && !q) arr = titlesBrought(arr);
     videoState.filtered = arr;
     videoState.total = arr.length;
@@ -11602,7 +12016,7 @@
     const keep = videoState._keepWidgets;
     for (const c of grid.querySelectorAll(':scope > .vgrid-widget[data-wgi]')) {
       if (c.__wkey) continue;
-      const type = (c.className.match(/\b(vw-clock|weather-widget|vw-facts|vw-quotes|vw-stats|vw-cast|vw-image|vw-playtime|vw-ach)\b/) || [''])[0] + (c.dataset.wimg ? ':' + c.dataset.wimg + ':' + (c.dataset.wn || '') : '') + ((c.className.match(/\bvw-size-\d\b/) || [''])[0]);
+      const type = (c.className.match(/\b(vw-clock|weather-widget|vw-facts|vw-quotes|vw-stats|vw-cast|vw-image|vw-playtime|vw-ach|vw-quiz)\b/) || [''])[0] + (c.dataset.wimg ? ':' + c.dataset.wimg + ':' + (c.dataset.wn || '') : '') + ((c.className.match(/\bvw-size-\d\b/) || [''])[0]);
       const key = c.dataset.wgi + ':' + type;
       const old = keep && keep.get(key);
       if (old && old !== c && !old.isConnected &&
@@ -11731,13 +12145,23 @@
          repaints once it is all here. */
       try { if (typeof _gameContentReloads !== 'undefined' && _gameContentReloads > 0) return; } catch (_) {}
       const f = _wallRepForce; _wallRepForce = false;
-      repaintGameShelf(f);
+      /* The systems whose kept games went stale are worked out first, one per task, then the repaint.
+         Every call here came through reseedGameTiles, which already said what changed: [] lets the look-up go
+         without counting the change twice. */
+      _sysWarmThen(() => repaintGameShelf(f, []));
     }, Math.max(0, Math.min(150, 600 - (now - _wallRepFirst))));
   }
   /* Something the held wall waits for has landed: draw it once everything is here. */
+  let _wallWarming = false, _wallWarmN = 0;
   function wallWaitPoke() {
     if (!videoState._wallHeld || !wallGamesSettled()) return;
     if (!isVideoPageActive() || !document.getElementById('video-grid')) return;   // drawn when the page is next shown
+    /* Any system whose kept games went stale is worked out first, one per task; then asked again. */
+    if (_wallWarmN < 3 && _sysStaleSteps().length) {   // at most three rounds: then it is drawn as things are
+      if (!_wallWarming) { _wallWarming = true; _wallWarmN++; _sysWarmThen(() => { _wallWarming = false; wallWaitPoke(); }); }
+      return;
+    }
+    _wallWarmN = 0;
     renderGrid(true);
     reArmScroll();
   }
@@ -11748,6 +12172,188 @@
      two Game & Watch units whose files came in 4 s after the draw moved 58 of the 80 tiles on
      screen, because the fair share deals every round again. A title that has left is simply
      dropped (the tiles after it close up), and a different pick or order draws afresh. */
+  /* =====================================================================
+   *  EACH AREA OF THE WALL KEEPS ITS PLACE AND ITS ORDER FOR THE VISIT (26 Nov 2026).
+   *
+   *  Reported: scrolled halfway down the films, a film opened, one of its actors opened (at the
+   *  top, as it should: uibugs #15), and closing the actor, or Back on a remote, put the wall back
+   *  at its top with only its first page drawn, so the film was no longer where it had been.
+   *
+   *  AN AREA is what the wall is showing when no search, actor or box set is: the library
+   *  (Films, Shows), the Systems pick (systems, series, kinds of game), the Movies, Games and
+   *  Widgets switches, the Filter's film choices and the My games filter (wallAreaKey). The sort
+   *  and the Display are not: they show the same area another way.
+   *
+   *  KEPT IN MEMORY ONLY, for as long as the page is open: the scroll position, how many tiles
+   *  were drawn, the tile last focused (and whether by keys) and the layout (the seeds that place
+   *  the games, widgets and trailers, the games in each cell, the games-only order). A fresh visit
+   *  starts afresh, so a new visit still deals a new wall.
+   *
+   *  COMING BACK (wallAreaBefore): the first draw of an area after an actor, a box set or a
+   *  search, or after another area, puts that area's layout back before a tile is drawn, and once
+   *  it is drawn (wallAreaAfter) the same number of tiles is drawn, the page goes to the same
+   *  place and the focus goes back to the same tile if keys had put it there (wallRestore). The
+   *  actor itself still opens at the top (revealBanner). An area never seen before starts at its
+   *  top as before, and Games switched back on still deals a new hand (wallAreaDrop).
+   * ===================================================================== */
+  const _wallAreas = new Map();   // area key -> { y, shown, focus, focusKb, layout }
+  let _wallAreaKey = null;        // the area the wall last drew
+  let _wallLeftPlain = false;     // an actor, box set or search has been drawn since
+  let _wallPending = null;        // a return waiting for the area's first full draw
+  let _wallRestoring = false, _wallSettling = false, _wallScrollRaf = 0;
+  const wallPlain = () => !videoState.search && !videoState.person && !videoState.collection;
+  function wallAreaKey() {
+    const g = getWidgetCfg().games;
+    let mg = []; try { mg = fpMgChips().map(c => c.id); } catch {}
+    const sh = videoState.show || {};
+    let who = ''; try { who = session.active ? session.server + '|' + session.userId : ''; } catch {}   // signed in or out, another server: another wall
+    return JSON.stringify([who, videoState.libId, !!sh.media, !!sh.games, !!sh.widgets, g.systems || null, g.series || null, g.types || null,
+      !!mf.unwatched, !!mf.fav, !!mf.uhd, mf.genres, mf.decades, mg]);
+  }
+  function wallLayoutNow() {
+    let x = null; try { x = window.CwWidgetsExtra && CwWidgetsExtra.seedsNow ? CwWidgetsExtra.seedsNow() : null; } catch {}
+    return { s: [_gamesSeed, _clockSeed, _weatherSeed, _factsSeed, _quotesSeed, _statsSeed, _castSeed, TRAILER_SEED], x,
+      cells: videoState.gamesByCell, only: videoState._gamesOnly, onlySig: videoState._gamesOnlySig };
+  }
+  function wallLayoutPut(l) {
+    [_gamesSeed, _clockSeed, _weatherSeed, _factsSeed, _quotesSeed, _statsSeed, _castSeed, TRAILER_SEED] = l.s;
+    try { if (l.x && window.CwWidgetsExtra && CwWidgetsExtra.seedsPut) CwWidgetsExtra.seedsPut(l.x); } catch {}
+    videoState.gamesByCell = l.cells; videoState._gamesOnly = l.only; videoState._gamesOnlySig = l.onlySig;
+    _widgetOffsets = null; _trailerPickCache = null;   // recomputed from the seeds put back
+  }
+  /* Games switched on or off deal a new hand (see the Games button): the area it lands on is not put back. */
+  function wallAreaDrop() { try { _wallAreas.delete(wallAreaKey()); } catch {} }
+  /* A data source switched on or off: what the wall holds changed, so every kept place goes. */
+  function wallAreasForget() { _wallAreas.clear(); _wallPending = null; _wallAreaKey = null; }
+  function wallAreaBefore(reset) {
+    if (!reset) return;
+    if (!wallPlain()) { _wallLeftPlain = true; _wallPending = null; return; }
+    const k = wallAreaKey();
+    if (k === _wallAreaKey && !_wallLeftPlain) return;
+    _wallAreaKey = k; _wallLeftPlain = false;
+    const e = _wallAreas.get(k);
+    if (!e || !e.layout) { _wallPending = null; return; }
+    wallLayoutPut(e.layout);
+    _wallPending = { key: k, y: e.y, anchor: e.anchor, shown: e.shown, focus: e.focus };
+  }
+  function wallAreaAfter() {
+    if (_wallRestoring || _wallAreaKey === null || !wallPlain() || videoState._wallHeld) return;
+    if (wallAreaKey() !== _wallAreaKey) return;
+    let e = _wallAreas.get(_wallAreaKey);
+    if (!e) { e = { y: 0, shown: 0, focus: null, focusKb: false, layout: null }; _wallAreas.set(_wallAreaKey, e); }
+    e.layout = wallLayoutNow();
+    const p = _wallPending;
+    if (p && p.key === _wallAreaKey) { _wallPending = null; wallRestore(p, e); }
+    else if (!_wallSettling) e.shown = videoState.shown || 0;
+  }
+  function wallRestore(p, e) {
+    _wallRestoring = true;
+    try {
+      for (let n = 0; (videoState.shown || 0) < p.shown && !videoState._wallHeld && n < 200; n++) {
+        const s = videoState.shown; renderGridDraw(false); if (videoState.shown === s) break;
+      }
+    } catch (err) { console.warn('[Emby] wall restore:', err); }
+    _wallRestoring = false;
+    e.shown = videoState.shown || 0; e.y = p.y;
+    /* Put the page at the same place, and again as late layout and the browser's own Back
+       restore land, until the person moves the page themselves. A pick's hold at the top
+       (vgWallTop) is let go: this is the same area coming back, not a new pick. */
+    let moved = false;
+    const stop = () => { moved = true; };
+    const keyStop = ev => { if (/^(Arrow|Page|Home$|End$)/.test(ev.key || '') || ev.key === ' ') moved = true; };
+    for (const t of ['wheel', 'touchstart', 'pointerdown']) window.addEventListener(t, stop, { capture: true, passive: true });
+    window.addEventListener('keydown', keyStop, { capture: true, passive: true });
+    const put = () => {
+      if (moved || !wallPlain() || wallAreaKey() !== p.key) return;
+      _vgTopUntil = 0;
+      if (Math.abs(window.scrollY - p.y) > 1) window.scrollTo(0, p.y);
+      /* By the tile at the top of the screen rather than by the page's length alone: what is above
+         the wall (the Continue row, the strips) can have changed height meanwhile. */
+      const grid = document.getElementById('video-grid'), a = p.anchor;
+      const el = a && grid && grid.querySelector(':scope > [data-id="' + CSS.escape(a.id) + '"]');
+      if (el) { const d = Math.round(el.getBoundingClientRect().top - a.top); if (Math.abs(d) > 1) window.scrollBy(0, d); }
+    };
+    _wallSettling = true;
+    put();
+    wallFocus(p);
+    requestAnimationFrame(put);
+    for (const ms of [60, 200, 500, 1000, 1600]) setTimeout(put, ms);
+    setTimeout(() => {
+      _wallSettling = false;
+      for (const t of ['wheel', 'touchstart', 'pointerdown']) window.removeEventListener(t, stop, { capture: true });
+      window.removeEventListener('keydown', keyStop, { capture: true });
+      try { reArmScroll(); } catch {}
+      if (!moved) wallFocus(p, true);
+    }, 1700);
+    setTimeout(() => { if (!moved) wallFocus(p, true); }, 2600);   // a page closing over the wall can take a moment more
+    requestAnimationFrame(() => { try { reArmScroll(); } catch {} });
+  }
+  /* The focus goes back to the tile keys left it on (or the nearest one on screen), so the arrows
+     carry on from there. Only when it would otherwise be nowhere, on a tile of the actor's list or
+     on the actor's x: a search box or a menu keeps it. A mouse or a finger had no focus to keep. */
+  function wallFocus(p, late) {
+    if (!p.focus) return;
+    const grid = document.getElementById('video-grid'); if (!grid) return;
+    const a = document.activeElement;
+    /* Also free: a control of a page or window that has gone (hidden, or not on screen any more). */
+    const gone = el => !el.getClientRects().length || !!(el.closest && el.closest('[hidden], [inert], [id$="-overlay"]:not(.open)'));
+    const free = !a || a === document.body || a === document.documentElement || !a.isConnected ||
+      (a.parentElement === grid) || !!(a.closest && a.closest('#video-person-banner')) || (late && gone(a));
+    if (!free) return;
+    let t = grid.querySelector(':scope > [data-id="' + CSS.escape(p.focus) + '"]');
+    if (t && a === t) return;   // already there
+    const onScreen = el => { const r = el.getBoundingClientRect(); return r.height > 0 && r.bottom > 60 && r.top < window.innerHeight - 20; };
+    /* Early, a phone's wall may still be finding its place: the last pass (late) decides. */
+    if (!late && (!t || !onScreen(t))) return;
+    if (!t || !onScreen(t)) {
+      let best = null, bd = Infinity;
+      const mid = window.innerHeight / 2;
+      for (const c of grid.querySelectorAll(':scope > [data-id][tabindex]')) {
+        if (!onScreen(c)) continue;
+        const r = c.getBoundingClientRect(), d = Math.abs(r.top + r.height / 2 - mid);
+        if (d < bd) { bd = d; best = c; }
+      }
+      t = best || t;
+    }
+    if (t) { try { t.focus({ preventScroll: true }); } catch {} }
+  }
+  /* The place is noted as the person scrolls, and the tile as the focus moves, while the area shows. */
+  function wallNoteScroll() {
+    _wallScrollRaf = 0;
+    if (_wallPending || _wallRestoring || _wallSettling || _wallAreaKey === null) return;
+    if (!isVideoPageActive() || !wallPlain() || videoState._wallHeld || overlayOpen() || vgWallTopHeld()) return;
+    if (wallAreaKey() !== _wallAreaKey) return;
+    const e = _wallAreas.get(_wallAreaKey);
+    if (e) { e.y = Math.round(window.scrollY); e.shown = videoState.shown || 0; e.anchor = wallAnchor(); }
+  }
+  /* The first tile still on screen at the top, and where it is. */
+  function wallAnchor() {
+    const grid = document.getElementById('video-grid'); if (!grid) return null;
+    for (const c of grid.children) {
+      const id = c.getAttribute('data-id'); if (!id) continue;
+      const r = c.getBoundingClientRect();
+      if (r.height && r.bottom > 0) return { id, top: Math.round(r.top) };
+    }
+    return null;
+  }
+  window.addEventListener('scroll', () => { if (!_wallScrollRaf) _wallScrollRaf = requestAnimationFrame(wallNoteScroll); }, { passive: true });
+  document.addEventListener('focusin', ev => {
+    const t = ev.target, grid = document.getElementById('video-grid');
+    if (!t || !grid || t.parentElement !== grid || _wallAreaKey === null || _wallRestoring) return;
+    const id = t.getAttribute && t.getAttribute('data-id');
+    if (!id || !wallPlain() || wallAreaKey() !== _wallAreaKey) return;
+    const e = _wallAreas.get(_wallAreaKey); if (!e) return;
+    let kb = false; try { kb = t.matches(':focus-visible'); } catch {}
+    e.focus = id; e.focusKb = kb;
+  });
+  function renderGrid(reset) {
+    _poolScope(() => {   // the shelves read once for the whole draw (_poolScope)
+    wallAreaBefore(reset);
+    renderGridDraw(reset);
+    wallAreaAfter();
+    });
+  }
+
   function wallOrderSig() {
     const g = getWidgetCfg().games;
     let seed = 0; try { seed = shuffleRank('g:fair-share-seed'); } catch (_) {}
@@ -11764,7 +12370,7 @@
     return head.length ? head.concat(list.filter(g => !used.has(g.dev.id))) : list;
   }
 
-  function renderGrid(reset) {
+  function renderGridDraw(reset) {
     const grid = document.getElementById('video-grid');
     if (!grid) return;
     const prevShown = reset ? (videoState.shown || 0) : 0;
@@ -11871,7 +12477,7 @@
        (maybeLoadMore). Films still come strictly AFTER the last game match, so
        the order on screen is exactly the old order -- it just arrives in pages. */
     if (reset) videoState._gameMatches = (videoState.search && gamesShown() && getWidgetCfg().games.on)
-      ? { list: gameSearchMatches(videoState.search), at: 0 } : null;
+      ? { list: favFirst(gameSearchMatches(videoState.search), gameIsFav), at: 0 } : null;   // favourites first (29 Nov 2026)
     const gm = videoState._gameMatches;
     if (gm && gm.at < gm.list.length) {
       if (!videoState.gamesPlaced) videoState.gamesPlaced = new Set();
@@ -12188,7 +12794,8 @@
     const lab = 'Systems and series' + (m ? ': ' + m.label.replace(/&amp;/g, '&').replace(/&eacute;/g, 'é') : '');
     if (c.getAttribute('aria-label') !== lab) c.setAttribute('aria-label', lab);
   }
-  function vgSyncMenu() {
+  function vgSyncMenu() { return _poolScope(_vgSyncMenuNow); }   // the shelves read once for every system's count (_poolScope)
+  function _vgSyncMenuNow() {
     try { vgTabSync(); } catch (e) { console.warn('[Emby] systems tab icon:', e); }
     try { vgSeriesBanner(); } catch (e) { console.warn('[Emby] series strip:', e); }
     const menu = _vgMenuEl();
@@ -13288,11 +13895,23 @@
 
   // Exit person mode (hide banner). Caller repaints the grid.
   function clearPerson() {
+    const was = !!(videoState.person || videoState.collection);
     videoState.person = null;
     videoState.collection = null;
     videoState.answerItems = null; videoState.answerOf = null;   // answerRefilter (9 Nov 2026)
     const b = document.getElementById('video-person-banner');
     if (b) { b.hidden = true; b.innerHTML = ''; }
+    /* The banner's aim is over (26 Nov 2026): a Back soon after opening must not aim at a banner
+       that is gone (bannerScrollTarget is 0 then, the top of the page). */
+    _bannerFree = false;
+    if (was) ovClosed();   // the one history entry goes back with it (OVERLAYS)
+    if (was) _poolReturn = true;   // the wall drawn next reads the shelves it had (_poolScope)
+  }
+  /* Close the actor or box set as its own x does (Back, the browser's or the remote's). */
+  function closePersonView() {
+    const x = document.querySelector('#video-person-banner .vpb-clear');
+    if (x) x.click();
+    else if (videoState.person || videoState.collection) { clearPerson(); refreshGrid(); }
   }
 
   /* "Born: <date> (age N)  ·  <place>  ·  Died: <date>" — age is current for the
@@ -13369,6 +13988,7 @@
   function settleBanner() { if (_bannerFree) aimBanner(); }
 
   async function openPerson(person) {
+    _wallLeftPlain = true;   // the wall's area is left; its place is kept (wallRestore)
     videoState.person = person;
     videoState.search = '';
     const input = document.getElementById('video-search'); if (input) input.value = '';
@@ -13395,6 +14015,7 @@
        dates and biography are what you see, not wherever the grid was scrolled
        to. Placed just below the search bar: see revealBanner(). */
     revealBanner();
+    ovOpened('video-person-banner');   // Back closes it, it never leaves the site (OVERLAYS, 26 Nov 2026)
     const grid = document.getElementById('video-grid');
     if (grid) grid.innerHTML = '<div class="video-spin" style="margin:24px auto;display:block"></div>';
     try {
@@ -13419,6 +14040,7 @@
    * a banner shows the collection (its own artwork) with a clear button. Same pattern
    * as openPerson; any toolbar action exits. */
   async function openCollection(coll) {
+    _wallLeftPlain = true;   // the wall's area is left; its place is kept (wallRestore)
     videoState.collection = coll;
     videoState.person = null;
     videoState.search = '';
@@ -13441,6 +14063,7 @@
        dates and biography are what you see, not wherever the grid was scrolled
        to. Placed just below the search bar: see revealBanner(). */
     revealBanner();
+    ovOpened('video-person-banner');   // Back closes it, it never leaves the site (OVERLAYS, 26 Nov 2026)
     const grid = document.getElementById('video-grid');
     if (grid) grid.innerHTML = '<div class="video-spin" style="margin:24px auto;display:block"></div>';
     try {
@@ -13476,7 +14099,7 @@
     const age = now - _gamePendingSince.get(id);
     if (age > GAME_PENDING_CEILING_MS) return false;
     if (!_gamePendingTimer) {
-      _gamePendingTimer = setTimeout(() => { _gamePendingTimer = 0; repaintGameShelf(false); },
+      _gamePendingTimer = setTimeout(() => { _gamePendingTimer = 0; repaintGameShelf(false, []); },   // []: only the waiting changed, no shelf
                                      GAME_PENDING_CEILING_MS - age + 50);
     }
     return true;
@@ -13532,8 +14155,11 @@
      that had none. A shuffled games-only list keeps its order (shuffleRank).
        The reader's place is kept: the grid is rebuilt to as many tiles as were
      on screen and the scroll position is restored, with no server call. */
-  function repaintGameShelf(force) {
-    _poolMemoDrop();   // asked because a shelf may have changed: read them again (_poolMemo)
+  function repaintGameShelf(force, only) {
+    _poolMemoDrop(only);   // asked because a shelf may have changed: read them again (_poolMemo); only: which
+    return _poolScope(() => _repaintGameShelfNow(force));   // then once for the menu, the signature and the draw
+  }
+  function _repaintGameShelfNow(force) {
     vgSyncMenu();
     if (!isVideoPageActive() || !document.getElementById('video-grid')) return;
     /* A search counts as a grid to repaint (2026-10-14): its game matches are
@@ -14246,18 +14872,27 @@
     { id: 'video-info-overlay',    close: () => closeEpisodeInfo() },
     { id: 'video-player-overlay',  close: () => closePlayer() },
     { id: 'video-overlay',         close: () => closeVideo() },
+    /* AN ACTOR OR A BOX SET ON THE WALL IS A LAYER TOO (26 Nov 2026). The wall turned into one
+       person's (or one collection's) titles took no history entry, so on a television or a
+       handheld, where Back is the browser's Back, Back from an actor left the site. It holds the
+       one entry like the drawer: Back closes it through its own x, and the wall comes back where
+       it was (wallRestore). A cast click in the drawer opens it and closes the drawer in one tick,
+       so the drawer's entry simply passes to it (ovSync). */
+    { id: 'video-person-banner',   close: () => closePersonView(),
+      isOpen: el => !el.hidden && !!(videoState.person || videoState.collection) },
   ];
   let _ovSeq = 0;             // monotonic: which overlay was opened last
   let _ovMarked = false;      // we are holding one history entry
   let _ovSelfPop = 0;         // popstates we caused ourselves, to be ignored
   let _ovSyncTimer = 0;
+  let _ovHeld = 0;            // the mark on the entry we hold (26 Nov 2026): which entry is ours, not only that one is
 
   /* The open overlay with the highest sequence number, or null. */
   function ovTop() {
     let best = null, bestSeq = -1;
     for (const o of OVERLAYS) {
       const el = document.getElementById(o.id);
-      if (!el || !el.classList.contains('open')) continue;
+      if (!el || !(o.isOpen ? o.isOpen(el) : el.classList.contains('open'))) continue;
       const seq = +(el.dataset.ovSeq || 0);
       if (seq > bestSeq) { bestSeq = seq; best = o; }
     }
@@ -14302,9 +14937,14 @@
       if (open === _ovMarked) return;            // already in step
       if (open) {
         _ovMarked = true;
-        history.pushState({ gnwEmbyOverlay: 1 }, '', location.href);
+        _ovHeld = Date.now() + Math.random();
+        history.pushState({ gnwEmbyOverlay: _ovHeld }, '', location.href);
       } else {
         _ovMarked = false;
+        /* Only while our entry is still the one showing. An actor stays open across a move to
+           another page or window (26 Nov 2026), and going back then would undo that move: the
+           entry is left behind it, where a later Back passes over it as the same address. */
+        if (!(history.state && history.state.gnwEmbyOverlay === _ovHeld)) return;
         _ovSelfPop++;                            // ignore the popstate this causes
         history.back();
       }
@@ -14328,6 +14968,7 @@
     /* Our own history.back() lands here too; one popstate per call. */
     if (_ovSelfPop > 0) { _ovSelfPop--; return; }
     if (!_ovMarked) return;                      // not ours: the router can have it
+    if (history.state && history.state.gnwEmbyOverlay === _ovHeld) return;   // Back from a window opened over an actor lands on our entry: that window's Back, not ours
     _ovMarked = false;                           // the entry Back just consumed is gone
     const top = ovTop();
     if (!top) return;
@@ -16396,7 +17037,7 @@
     v.addEventListener('error', () => teardown('The stream started but the video couldn’t be decoded here. It’ll play in a media server app.'));
 
     try {
-      const mod = await import('./remux.js?v=2.3.0');
+      const mod = await import('./remux.js?v=2.3.1');
       if (!ov.classList.contains('open')) return;   // user bailed while it loaded
 
       // MPEG-4/AVI: no browser decoder, so libav decodes + we re-encode to H.264.
@@ -17220,7 +17861,7 @@
          * while the memory is still there to clear, and "off" is the half the
          * user is not looking at, so doing it on both edges is what makes the
          * next "on" reliably different. */
-        if (key === 'games') reseedAmbientTiles();
+        if (key === 'games') { reseedAmbientTiles(); wallAreaDrop(); }   // a new hand, not the area kept (26 Nov 2026)
         const on = key === 'media' ? mediaShown() : videoState.show[key];
         b.classList.toggle('active', on);
         b.setAttribute('aria-pressed', String(on));
@@ -17468,6 +18109,10 @@
        not a real navigation -- as is a history event we caused ourselves while
        handing an entry back. See historyEchoing(). */
     if (_videoBuilt && historyEchoing()) return;
+    /* BACK TO THE WALL FROM ANOTHER PAGE (27 Nov 2026: "when the user comes back to that area on the
+       wall, it opens back to that point"). Every later entry here is a return (another page, a window,
+       a sign-in), so the next draw of the area puts back its place and tiles (wallAreaBefore). */
+    if (_videoBuilt) _wallLeftPlain = true;
 
     if (!_videoBuilt) {
       loadVideoPrefs();
@@ -17555,7 +18200,7 @@
       // The Continue row follows: now for the media server, and again once a game source's titles have come or gone.
       const cr = () => { try { if (window.ContinueRow && window.ContinueRow.refresh) window.ContinueRow.refresh(); } catch (err) {} };
       cr(); setTimeout(cr, 2500);
-      if (isVideoPageActive()) { vgWallTop(); renderVideo(); }
+      if (isVideoPageActive()) { wallAreasForget(); vgWallTop(); renderVideo(); }
     } catch (err) { console.warn('[Emby] source switch:', err); }
   });
 
@@ -17634,12 +18279,15 @@
        version tables took 9 s). Calls that come together are now answered by one repaint, at most
        0.15 s after the last and 0.6 s after the first. */
     reseedGameTiles: (opts) => {
-      _poolMemoDrop();   // content changed: the next search reads the shelves again (_poolMemo)
+      const only = opts && Array.isArray(opts.only) ? opts.only : undefined;   // the catalogues that changed
+      _poolMemoDrop(only);   // content changed: the next search reads the shelves again (_poolMemo)
       try { if (window.GameMeta && GameMeta.fillYears) GameMeta.fillYears(); } catch (_) {}
       wallRepaintSoon(!!(opts && opts.force));
     },
     /* Settings > Configurations > Prefer games with animated demos (settings-config.js, 30 Oct). */
     preferAnimated: () => preferAnimatedOn(), setPreferAnimated: on => setPreferAnimated(!!on),
+    /* Settings > Configurations > Favourites appear first in search (settings-config.js, 29 Nov 2026). */
+    searchFavFirst: () => searchFavFirstOn(), setSearchFavFirst: on => setSearchFavFirst(!!on),
     mediaBadges: () => mbOn(), setMediaBadges: on => setMediaBadges(!!on),
     /* Settings > Configurations > Hide systems with no games (settings-config.js, 4 Nov). */
     hideEmptySystems: () => vgHideEmptyOn(), setHideEmptySystems: on => vgSetHideEmpty(!!on),

@@ -52,7 +52,7 @@
   function loadReach() {
     if (_reachP) return _reachP;
     /* Through Function, so a browser that cannot read import() still reads this file. */
-    _reachP = Promise.resolve().then(function () { return (new Function('u', 'return import(u)'))('./cws-reach.mjs?v=2.3.0-nowelcome'); })
+    _reachP = Promise.resolve().then(function () { return (new Function('u', 'return import(u)'))('./cws-reach.mjs?v=2.3.1-prepush2'); })
       .then(function (m) { R = m && m.default; return R; }, function (e) { warn('reach not loaded', e && e.message); return null; });
     return _reachP;
   }
@@ -257,7 +257,7 @@
   function siteVersion() {
     var el = document.querySelector('#vault-overlay .modal-title');
     var m = el && /(\d+\.\d+\.\d+)/.exec(el.textContent || '');
-    return m ? m[1] : '2.3.0';
+    return m ? m[1] : '2.3.1';
   }
   function deviceDescription() {
     var ua = navigator.userAgent || '', m, browser = 'Web browser', os = 'Unknown system';
@@ -302,7 +302,7 @@
     return twin ? s.name + ' (' + s.id.slice(0, 4).toUpperCase() + ')' : s.name;   // two machines, one name
   }
   function setState(s, state, msg) {
-    s.state = state; s.msg = msg || '';
+    s.state = state; s.msg = msg || ''; bumpRev();
     ev('state', { server: s.id, state: state });
     render();
   }
@@ -604,10 +604,11 @@
         s.bootItems = ((r.json && r.json.items) || []).filter(function (b) { return b && SHA_RE.test(b.sha256 || ''); });
       }, function (e) { if (onAuthError(s, e)) throw e; s.bootItems = s.bootItems || []; });
     }).then(function () {
-      s.fresh = true; s.absent = {};
-      idb('listings', 'readwrite', function (st) {
-        st.put({ items: s.items, boot: s.bootItems, etag: s.etag, revision: s.revision, name: s.name, template: s.template, t: Date.now() }, C.vhp + ':' + s.id);
-      });
+      s.fresh = true; s.absent = {}; bumpRev();
+      /* Kept for the next visit in a task of its own: copying a 41,700 file list into the database
+         takes about 50 ms, which joined the list's reading in one block. The same record, a moment later. */
+      var rec = { items: s.items, boot: s.bootItems, etag: s.etag, revision: s.revision, name: s.name, template: s.template, t: Date.now() }, rk = C.vhp + ':' + s.id;
+      setTimeout(function () { idb('listings', 'readwrite', function (st) { st.put(rec, rk); }); }, 0);
       ev('library', { server: s.id, count: (s.items || []).length });
       setState(s, 'ready');
       rebuild();
@@ -738,9 +739,35 @@
     if (da !== dbb) return da;
     return aSid < bSid;
   }
+  /* WHAT CAN CHANGE A TITLE'S REACHABILITY, COUNTED (28 Nov 2026). emby.js keeps each system's games
+     between draws and works one out again only when what it was made from has changed; for the game servers that
+     is this count, bumped by a rebuild, a server's state, a merged list and every mark that sets a server or a file
+     aside for a while, and once more when such a mark runs out (it is read through rev()). */
+  var _rev = 0, _revAt = [];
+  function bumpRev() { _rev++; }
+  function revUntil(t) { _rev++; _revAt.push(t); return t; }
+  function rev() {
+    if (_revAt.length) {
+      var now = Date.now(), keep = [];
+      for (var i = 0; i < _revAt.length; i++) if (_revAt[i] > now) keep.push(_revAt[i]);
+      if (keep.length !== _revAt.length) { _revAt = keep; _rev++; }
+    }
+    return _rev;
+  }
+  /* Is any holder of a title reachable now: reachable(e).length > 0, without building and sorting the list
+     (asked for every title on every shelf). */
+  function reachableAny(e, us) {   // us (optional): usable(s) by server id, worked out once for a whole pass
+    var now = Date.now();
+    for (var sid in e.holders) {
+      var s = C.servers[sid];
+      if (s && (us ? us[sid] : usable(s)) && !(s.absent[e.sha256] > now) && e.holders[sid].size === e.size) return true;
+    }
+    return false;
+  }
   function usable(s) { return s.state === 'ready' && s.fresh && !(s.failUntil > Date.now()) && !(s.badUntil > Date.now()); }
   function rebuild() {
-    var bySha = {}, byId = {}, boot = {}, unsupported = 0;
+    bumpRev();
+    var bySha = {}, byId = {}, boot = {}, unsupported = 0, gbIds = [];
     Object.keys(C.servers).sort().forEach(function (sid) {
       var s = C.servers[sid];
       if (cwsOff() || !s.items || hidden(sid) || !confirmed(sid) || !tokenOf(sid)) return;   // switched off: no server's titles
@@ -750,6 +777,7 @@
           var m = siteIdFor(it);
           if (!m) { unsupported++; return; }
           e = bySha[it.sha256] = { sha256: it.sha256, size: it.size, entry: it, entrySid: sid, holders: {}, id: m.id, kind: m.kind, what: 'cartridges' };
+          if (!byId[e.id]) { byId[e.id] = e; if (e.kind === 'gb') gbIds.push(e.id); }   // the first title made for an id, as the walk over bySha below did
         } else if (better(it, sid, e.entry, e.entrySid)) { e.entry = it; e.entrySid = sid; }
         e.holders[sid] = it;
         /* THE SUPER GAME BOY SHELF (25 Oct): a title the server lists as sgb, or whose
@@ -780,12 +808,12 @@
       });
     });
     C.bootAll = bootAll;
-    Object.keys(bySha).forEach(function (h) { var e = bySha[h]; if (!byId[e.id]) byId[e.id] = e; });
     C.bySha = bySha; C.byId = byId; C.boot = boot; C.unsupported = unsupported;
     if (_gnwPrograms && gnwIds(false).join(',') !== _gnwSig) _gnwPrograms = null;
-    seedGbSha1();
-    var sig = Object.keys(byId).sort().map(function (id) { return id + (reachable(byId[id]).length ? '+' : '-'); }).join(',') +
-              '|' + Object.keys(boot).sort().map(function (id) { return id + (reachable(boot[id]).length ? '+' : '-'); }).join(',');
+    seedGbSha1(gbIds);
+    var us = {}; Object.keys(C.servers).forEach(function (sid) { us[sid] = usable(C.servers[sid]); });
+    var sig = sortedKeys(byId).map(function (id) { return id + (reachableAny(byId[id], us) ? '+' : '-'); }).join(',') +
+              '|' + Object.keys(boot).sort().map(function (id) { return id + (reachableAny(boot[id], us) ? '+' : '-'); }).join(',');
     render();
     if (sig !== C.signature) {
       C.signature = sig;
@@ -794,6 +822,19 @@
          read it once (28 Oct). */
       if (!_firstOpen && typeof reloadAllGameContent === 'function') { try { reloadAllGameContent(); } catch (e) {} }
     }
+  }
+  /* Object.keys(o).sort(), reusing the last answer when the keys are the same ones in the same order (a rebuild with
+     the same lists: sorting 41,700 ids took about 30 ms each time). */
+  var _sk = null;
+  function sortedKeys(o) {
+    var k = Object.keys(o), p = _sk;
+    if (p && p.k.length === k.length) {
+      var same = true;
+      for (var i = 0; i < k.length; i++) if (k[i] !== p.k[i]) { same = false; break; }
+      if (same) return p.s;
+    }
+    _sk = { k: k, s: k.slice().sort() };
+    return _sk.s;
   }
   function reachable(e) {
     var now = Date.now();
@@ -806,9 +847,9 @@
   }
   /* 6.4: the listing's SHA-1 lets the site find its own Game Boy art without
      downloading the cartridge. Merged, never overwriting what emby.js wrote. */
-  function seedGbSha1() {
+  function seedGbSha1(gbIds) {   // gbIds: the Game Boy ids of C.byId in its order, else all of them are looked at
     var m = lsGet(K_GB_SHA1), changed = false;
-    Object.keys(C.byId).forEach(function (id) {
+    (gbIds || Object.keys(C.byId)).forEach(function (id) {
       var e = C.byId[id];
       if (e.kind !== 'gb' || !e.entry.sha1 || m[id]) return;
       m[id] = String(e.entry.sha1).toUpperCase(); changed = true;
@@ -818,12 +859,13 @@
 
   /* ---------------------------------------------------------------- what index.html asks */
   function has(id) { return !!(C.byId[id] || C.boot[id]); }
-  function available(id) { var e = C.byId[id] || C.boot[id]; return !!(e && reachable(e).length); }
+  function available(id) { var e = C.byId[id] || C.boot[id]; return !!(e && reachableAny(e)); }
   function unavailable(id) {
     for (var k in C.added) if (C.added[k][id]) return !available(id);
     return false;
   }
   function mergeManifest(kind, existing) {
+    bumpRev();
     var out = existing ? Object.assign({}, existing) : {}, n = 0, added = {};
     Object.keys(C.byId).forEach(function (id) {
       var e = C.byId[id];
@@ -846,6 +888,9 @@
     C.added[kind] = added;
     return n ? out : existing;
   }
+  /* One number format for every title: toLocaleString made a new one for each, about 15 us a title. Same text. */
+  var _nfAU = null;
+  function bytesAU(n) { try { return (_nfAU || (_nfAU = new Intl.NumberFormat('en-AU'))).format(n); } catch (e) { return Number(n).toLocaleString('en-AU'); } }
   function decorate(devices) {
     (devices || []).forEach(function (d) {
       var e = d && C.byId[d.id];
@@ -854,7 +899,7 @@
       d.fromServer = true;
       d.description = 'On your game server' + (names.length > 1 ? 's' : '') + ' ' + esc(names.join(' and ')) +
         ': <b>' + esc(it.file_name || it.title) + '</b>' + (it.folder ? ' in ' + esc(it.folder) : '') + ', ' +
-        Number(e.size).toLocaleString('en-AU') + ' bytes. This site holds nothing else about it; its name is the file\'s name on the server, tidied.';
+        bytesAU(Number(e.size)) + ' bytes. This site holds nothing else about it; its name is the file\'s name on the server, tidied.';
     });
     return devices;
   }
@@ -1184,7 +1229,7 @@
           }
           /* 8.4: a mismatch is the servers' fault, never a game. */
           ev('bad-hash', { id: e.id, servers: Object.keys(contributors) });
-          Object.keys(contributors).forEach(function (sid) { C.servers[sid].badUntil = Date.now() + T_BAD_HASH; excluded[sid] = true; });
+          Object.keys(contributors).forEach(function (sid) { C.servers[sid].badUntil = revUntil(Date.now() + T_BAD_HASH); excluded[sid] = true; });
           contributors = {}; got = 0; buf = new Uint8Array(size); last = null;
           return attempt();
         });
@@ -1197,17 +1242,17 @@
            file, and not set aside for others either (they may be on another drive, and Try again uses it). */
         if (err.code === 'slow') { late = true; return attempt(); }
         if (err.code === 'device_revoked' || err.code === 'token_invalid') onAuthError(s, err);
-        else if (err.status === 404) s.absent[e.sha256] = Date.now() + T_FAIL_MEMORY;
+        else if (err.status === 404) s.absent[e.sha256] = revUntil(Date.now() + T_FAIL_MEMORY);
         else if (err.code === 'range_not_satisfiable') { got = 0; contributors = {}; }
         else if (err.status === 0 && !rechecked[s.id] && s.base && s.state === 'ready') {
           rechecked[s.id] = true;   // once per file and server: a second loss in a row counts
           return stillThere(s).then(function (ok) {
             if (ok) { delete excluded[s.id]; return attempt(); }
-            if (s.state === 'ready') { s.failUntil = Date.now() + T_FAIL_MEMORY; markDown(s); }
+            if (s.state === 'ready') { s.failUntil = revUntil(Date.now() + T_FAIL_MEMORY); markDown(s); }
             return attempt();
           });
         }
-        else { s.failUntil = Date.now() + T_FAIL_MEMORY; if (err.status === 0 || err.status >= 500) markDown(s); }
+        else { s.failUntil = revUntil(Date.now() + T_FAIL_MEMORY); if (err.status === 0 || err.status >= 500) markDown(s); }
         return attempt();
       });
     }
@@ -1564,7 +1609,7 @@
     var before = {}, k;
     for (k in C.byId) if (C.byId[k].holders[sid]) before[k] = C.byId[k].sha256;
     for (k in C.boot) if (C.boot[k].holders[sid]) before[k] = C.boot[k].sha256;
-    if (!all) { var s = C.servers[sid]; if (s) { s.items = null; s.bootItems = null; s.fresh = false; } }
+    if (!all) { var s = C.servers[sid]; if (s) { s.items = null; s.bootItems = null; s.fresh = false; bumpRev(); } }
     idb('listings', 'readwrite', function (st) { st.delete(C.vhp + ':' + sid); });
     rebuild();
     var gone = Object.keys(before).filter(function (id) { return all || !has(id); });
@@ -1813,7 +1858,8 @@
         if (s.state === 'unreachable' && s.retryAt > Date.now()) return null;
         return connect(s, s.base ? '' : 'retry');
       }));
-    }).then(function () { rebuild(); render(); });
+    }).then(function () { return new Promise(function (r) { setTimeout(r, 0); }); })   // a task of its own: the list's own rebuild ran just now
+      .then(function () { rebuild(); render(); });
   }
   function retryDue(now) {
     if (!C.vault || cwsOff()) return;
@@ -2292,6 +2338,7 @@
     controller: controller,
     get ready() { return C.ready; },
     has: has, available: available, unavailable: unavailable,
+    rev: rev,   // a count that changes whenever a title's reachability can have changed
     /* The sha256 the listing gives for a piece of boot firmware ('fds:bios'),
        or null. No download: nesvideo.js names the Disk System boot clip by it. */
     bootSha256: function (id) { var e = C.boot[id]; return e ? e.sha256 : null; },

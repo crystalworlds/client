@@ -37,7 +37,7 @@
   'use strict';
   if (window.CompatList) return;
 
-  const VERSION = '2.3.0';
+  const VERSION = '2.3.1';
   const BASE = 'firmware/compat/';
   /* Status 4 (28 Oct 2026): a known release (No-Intro) that has not been found, so it has never been
      tested. Listed and filterable, never counted: not in the bar, its percentages or "games tested". */
@@ -96,6 +96,9 @@
     sg1000: [R2('172174e21b8847c49b4205c2358adda6')], mastersystem: [R2('62873088d8c44a32954ea1ec5c2a36d2')], gamegear: [R2('67d416b00308450382d33c630f9b75c1')],
     n64: [R2('84001b5c96714c34898dbe219cfe5055')],   // n64-covers-2d (22 Nov 2026), named like the Sega covers
     snes: [R2('fb9d36bc6e4444f9a39418933369b83f')],  // snes-covers-2d (23 Nov 2026)
+    /* The 64DD (26 Nov 2026: its own system in R2): 64dd-covers-2d, the same n64-x names. The list has no 64DD rows yet
+       (its disks were never on it); a row on an n64dd shelf asks this bucket. */
+    n64dd: [R2('48c8443d1dd844279db16c2fae1f52ef')],
   };
   const CLIP = {
     gb: [R2('b1cac080319747d4a79d4d5607505a33'), R2('38743c0e5f494a10ae96bd434893fa89')],
@@ -109,6 +112,7 @@
        catalogue id is named pm-x<first 12 hex of its SHA-256>. */
     gnw: [R2('308330d7708446e8b69648ea73fe08f6')], tft: [R2('308330d7708446e8b69648ea73fe08f6')], tj: [R2('308330d7708446e8b69648ea73fe08f6')],
     pm: [R2('96ab6a6c9d1a49bbbb00cb86709f5cb6')],
+    n64dd: [R2('991624ad4be0446a8aef3a3e05774841')],   // 64dd-clips (26 Nov 2026)
   };
   const DEVICE_ART = new Set(['gnw', 'tft', 'tj']);
   const urlOk = new Map();   // url -> true (loaded) | false (missed), this page load
@@ -328,7 +332,7 @@
   }
 
   const COLS = [
-    ['x', '', null], ['cover', 'Cover', 'cover'], ['clip', 'Clip', 'clip'], ['title', 'Title', 'title'], ['id', 'Game ID', 'id'],
+    ['x', '', null], ['cover', 'Cover', 'cover'], ['clip', 'Start-up', 'clip'], ['title', 'Title', 'title'], ['id', 'Game ID', 'id'],
     ['reg', 'Region', 'reg'], ['sys', 'System', 'sys'], ['kind', 'Kind', 'kind'], ['st', 'Status', 'st'], ['date', 'Tested', 'date'], ['hash', 'Hash', 'hash'],
   ];
   function headHTML() {
@@ -652,7 +656,7 @@
     ov = document.createElement('div');
     ov.className = 'overlay cl-lb-ov'; ov.id = 'cl-lightbox';
     ov.setAttribute('role', 'dialog'); ov.setAttribute('aria-modal', 'true'); ov.setAttribute('aria-labelledby', 'cl-lb-title');
-    ov.innerHTML = '<div class="modal cl-lb"><div class="modal-head"><div><div class="modal-sub">Clip</div><div class="modal-title" id="cl-lb-title"></div></div>'
+    ov.innerHTML = '<div class="modal cl-lb"><div class="modal-head"><div><div class="modal-sub">Start-up</div><div class="modal-title" id="cl-lb-title"></div></div>'
       + '<button class="modal-close" type="button" aria-label="Close">×</button></div>'
       + '<div class="cl-lb-stage" data-cl-lb-stage></div><p class="cl-lb-note" data-cl-lb-note></p>'
       + '<div class="cl-lb-acts"><button type="button" class="cl-chip on" data-cl-lb-close>Close</button></div></div>';

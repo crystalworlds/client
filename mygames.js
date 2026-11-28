@@ -1835,7 +1835,7 @@
 
   /* ------------------------------------------------------------ delete everything (9) */
   let _proto = null;
-  const proto = () => _proto || (_proto = (new Function('u', 'return import(u)'))('./cws-proto.mjs?v=2.3.0'));
+  const proto = () => _proto || (_proto = (new Function('u', 'return import(u)'))('./cws-proto.mjs?v=2.3.1'));
   function deleteAllDialog() {
     const remote = !!S.code && sbUrl();
     dialog({ sub: 'My games', title: 'Delete everything in My games?',

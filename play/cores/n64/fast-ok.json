@@ -1,0 +1,126 @@
+{
+ "format": "n64-fast-ok/1",
+ "about": "The games proven to play in Performance (Mode B) through the site's module and worker runner in Chrome, with the card and without it: each shows its picture and the RDP's pictures finished agree. By the site's tile id (n64-x and 12 of the SHA-256) and the SHA-256 of the game file in the cartridge's own byte order. Made by tools/site-fast-sweep.mjs --list from a sweep, never by hand.",
+ "made": {
+  "tool": "site-fast-sweep",
+  "result": "site-fast-sweep-after-20261128T102651.json",
+  "fields": 1800,
+  "builds": "site-modeb-3's (Mode B bits 91), this module"
+ },
+ "games": [
+  {
+   "tile": "n64-x17ce077343c6",
+   "sha256": "17ce077343c6133f8c9f2d6d6d9a4ab62c8cd2aa57c40aea1f490b4c8bb21d91",
+   "code": "NSME",
+   "revision": 0
+  },
+  {
+   "tile": "n64-xc792e5ebcba3",
+   "sha256": "c792e5ebcba34c8d98c0c44cf29747c8ee67e7b907fcc77887f9ff2523f80572",
+   "code": "NSMP",
+   "revision": 0
+  },
+  {
+   "tile": "n64-xd6b8538dd63f",
+   "sha256": "d6b8538dd63f0132ecb2856e7d32816ed3c30e3e479aecd23cf83fb6ba17a5da",
+   "code": "NKTE",
+   "revision": 0
+  },
+  {
+   "tile": "n64-x59875835b9a5",
+   "sha256": "59875835b9a5128bb0054315a7f929e2071c2001e528d70bf543e1d6680e6eff",
+   "code": "NBKE",
+   "revision": 0
+  },
+  {
+   "tile": "n64-xa8d31134f6d2",
+   "sha256": "a8d31134f6d2658fb7bdce5e8f8e74ab70cfcbed73ada22d680225915cb0fe22",
+   "code": "NFXE",
+   "revision": 0
+  },
+  {
+   "tile": "n64-x2932dae8bcce",
+   "sha256": "2932dae8bcce7cb86bbc15c5f1cca96ba5838c486398d445b248276f1203b501",
+   "code": "NB3E",
+   "revision": 0
+  },
+  {
+   "tile": "n64-x357f26c6cd72",
+   "sha256": "357f26c6cd72559c5c05e8c2df46369624630dbcb1c02b3b6f3338f6ac79af07",
+   "code": "NCFE",
+   "revision": 0
+  },
+  {
+   "tile": "n64-xc916ab315fbe",
+   "sha256": "c916ab315fbe82a22169bff13d6b866e9fddc907461eb6b0a227b82acdf5b506",
+   "code": "CZLE",
+   "revision": 0
+  },
+  {
+   "tile": "n64-xa1d5d816db7f",
+   "sha256": "a1d5d816db7f8557ee04c35a011326d058b2c1fbca76b57b352b1d705a1ec1cc",
+   "code": "NPFE",
+   "revision": 0
+  },
+  {
+   "tile": "n64-x502f6082a643",
+   "sha256": "502f6082a6436012a8b61419435dec1388869a90ed870e87e2d7bee88f831519",
+   "code": "NPOE",
+   "revision": 0
+  },
+  {
+   "tile": "n64-x4503bf20866c",
+   "sha256": "4503bf20866cb599d88cf1bb5df4dccbd9265c3386c61ce6c9e1968340124c10",
+   "code": "ND2J",
+   "revision": 0
+  },
+  {
+   "tile": "n64-x9c32d0087fa2",
+   "sha256": "9c32d0087fa2b83c5ee6f19ee86683907653ed8f30e7d4680a0adac334559dd7",
+   "code": "NRSE",
+   "revision": 0
+  },
+  {
+   "tile": "n64-xdcf54c82a58f",
+   "sha256": "dcf54c82a58f6b38603b5865e90c3baabfe553a4d141a1ea2b282170a2e98876",
+   "code": "NDYE",
+   "revision": 0
+  },
+  {
+   "tile": "n64-x32e6a8b970ec",
+   "sha256": "32e6a8b970ec12ac5f782344945aa0c98a193832eefb687529d03bab6948714b",
+   "code": "NFUE",
+   "revision": 0
+  },
+  {
+   "tile": "n64-x2be0f861c307",
+   "sha256": "2be0f861c30752bbdfa727753a454108bc973c27ad814744f191b1278c1f482d",
+   "code": "CFZE",
+   "revision": 0
+  },
+  {
+   "tile": "n64-x9ec6d2a5c2fc",
+   "sha256": "9ec6d2a5c2fca81ab86312328779fd042b5f3b920bf65df9f6b87b376883cb5b",
+   "code": "NMQE",
+   "revision": 0
+  },
+  {
+   "tile": "n64-xffef8ea601f5",
+   "sha256": "ffef8ea601f5a621d37cfa1d4a83d02274798c9e46ef7193375eacd580e701c6",
+   "code": "NWRE",
+   "revision": 0
+  },
+  {
+   "tile": "n64-x32e3056e854b",
+   "sha256": "32e3056e854bda2e1d79ce5d050548ffcdef51003aacb0a0fd0328c70eff31b2",
+   "code": "NPWE",
+   "revision": 0
+  },
+  {
+   "tile": "n64-xca4fb9605fff",
+   "sha256": "ca4fb9605fff4884e9ba4319dfa23d96b7347ce88ffb8d04e6c25a3a9ff9ed6a",
+   "code": "CLBE",
+   "revision": 0
+  }
+ ]
+}

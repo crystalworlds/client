@@ -37,9 +37,9 @@ this repository.
 
 ---
 
-## Version 2.3.0
+## Version 2.3.1
 
-This is version 2.3.0. What changed in each release is in
+This is version 2.3.1. What changed in each release is in
 [`CHANGELOG.md`](CHANGELOG.md). The first release, 2.0.0, in short:
 
 - **Emulators and systems.** Eleven emulators written for this project, plus

@@ -41,7 +41,7 @@
      (cut from its Screen Mask, his shadow and reflection over it) at 441,63 504x375; the CSS in
      index.html (.sgb-emu) holds the same rectangle as percentages. Until then: draw.png, 1016x596,
      glass 309,42 333x248. */
-  const DRAW = 'images/consoles/sgb-draw.webp?v=2.3.0-artall2';
+  const DRAW = 'images/consoles/sgb-draw.webp?v=2.3.1';
   const drawUrl = () => { try { return new URL(DRAW, document.baseURI).href; } catch (e) { return DRAW; } };
 
   const isSgb = d => !!(d && d.sgb && d.catalogue === 'game-boy');

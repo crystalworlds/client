@@ -476,7 +476,10 @@
     el.dataset.on = st.on ? '1' : '0';
     const t = el.querySelector('.src-state-text');
     const html = st.text ? esc(st.text) : (st.on ? 'Configured' : 'Not set up') + (st.on && st.detail ? ' <small>&middot; ' + esc(st.detail) + '</small>' : '');
-    if (t && t.innerHTML !== html) t.innerHTML = html;
+    /* Compared with what was last written, not with innerHTML (28 Nov 2026): the browser reads '&middot;'
+       back as the character itself, so the old test always differed, the text was written again on every redraw,
+       and that change woke settings-config.js, whose redraw woke this one: about 30 redraws a second, all the time. */
+    if (t && t.__cwHtml !== html) { t.innerHTML = html; t.__cwHtml = html; }
     const dot = el.querySelector('.src-dot');
     if (dot) dot.style.background = st.on ? 'currentColor' : 'transparent';
   }

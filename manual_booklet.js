@@ -63,7 +63,7 @@
 /* ------------------------------------------------------------ the indexes */
 // One index per system (metadata/manuals/<system>.json, written by manuals.py); the Atari
 // ones are wired with no manuals yet (2026-10-17), so a pipeline run is all it takes.
-const MANUAL_SYSTEMS = ['gnw', 'gb', 'gbc', 'sgb', 'atari2600', 'atari5200', 'atari7800', 'lynx', 'nes', 'sg1000', 'sms', 'gg', 'n64', 'snes', 'n64dd'];   // n64dd: the 64DD's disks, n64-x tiles in the N64 bucket (26 Nov 2026); sgb: 25 Oct; nes (NES, Famicom, Disk System): 1 Nov; the Sega 8-bit family: 20 Nov 2026; the Nintendo 64: 22 Nov 2026
+const MANUAL_SYSTEMS = ['gnw', 'gb', 'gbc', 'sgb', 'atari2600', 'atari5200', 'atari7800', 'lynx', 'nes', 'sg1000', 'sms', 'gg', 'n64', 'snes', 'n64dd'];   // n64dd: the 64DD's disks, n64-x tiles (26 Nov 2026), in the 64DD's own bucket 64dd-manuals since the same day (metadata/manuals/n64dd.json base); sgb: 25 Oct; nes (NES, Famicom, Disk System): 1 Nov; the Sega 8-bit family: 20 Nov 2026; the Nintendo 64: 22 Nov 2026
 window.CW_MANUAL_INDEX = window.CW_MANUAL_INDEX || {};
 let _manualIndexPromise = null;
 
@@ -305,7 +305,10 @@ function loadPdfJs() {
   // The open PDF manual, when one is open: its document, the pictures drawn so
   // far (page number -> blob URL) and a token that makes a stale render (the
   // reader moved on to another manual) drop its result.
-  const pdf = { url: '', doc: null, task: null, urls: new Map(), busy: new Set(), token: 0, width: 0, at: 0 };
+  const pdf = { url: '', doc: null, task: null, urls: new Map(), busy: new Map(), token: 0, width: 0, at: 0,
+                // 27 Nov 2026 (see A HELD REQUEST NEVER STOPS THE BOOK): when bytes last came, the
+                // opening's progress, a page's last failure, the retry timer, a reopening under way.
+                lastProgress: 0, onProgress: null, failedAt: new Map(), kick: 0, reopening: null };
 
   // See INTEGRATION.md Pitfall #5: works around a real, open StPageFlip bug
   // (github.com/Nodlik/StPageFlip issue #49) -- padding the book with one
@@ -317,6 +320,12 @@ function loadPdfJs() {
   // A real, OPAQUE 1x1 PNG (color-matched to the page background) -- see the
   // blank-leaf comment in buildBook. Also stands in for a PDF page not drawn yet.
   const BLANK_PNG = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGOQkRT7DwAB6wFLlGYSeQAAAABJRU5ErkJggg==';
+  /* A PDF page not drawn yet (27 Nov 2026, a reader's picture: "pages 14-15 of 20" showed as dark
+     blocks with thin cream strips). It used BLANK_PNG above, the blank leaf's dark colour, and
+     the page's object-fit: contain made that 1x1 picture a dark square on the cream page. It is
+     now an opaque 1x1 of the page's own paper colour (opaque for the same reason as BLANK_PNG),
+     and the page carries .pending, which shows a small spinner until its picture arrives. */
+  const PAPER_PNG = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP49OomAAWHArZinSCpAAAAAElFTkSuQmCC';
 
   // Single-page (not spread) dimensions of the "virtual page" StPageFlip
   // lays out. The prototype hardcoded these to Vermin's own scan ratio
@@ -496,8 +505,9 @@ function loadPdfJs() {
       img.className = 'manual-pageimg';
       if (page.pdf) {
         // A PDF page: its picture if drawn already, else the page colour until it is.
-        img.src = (Math.abs(page.i - pdf.at) <= PDF_KEEP && pdf.urls.get(page.i)) || BLANK_PNG;
+        img.src = (Math.abs(page.i - pdf.at) <= PDF_KEEP && pdf.urls.get(page.i)) || PAPER_PNG;
         img.dataset.pdfI = String(page.i);
+        if (!pdf.urls.has(page.i)) div.classList.add('pending');
       } else {
         img.src = manualImgSrc(page.key);
       }
@@ -895,7 +905,8 @@ function loadPdfJs() {
     } else if (a && a.disabled && (a === prevBtn || a === nextBtn)) (a === nextBtn ? prevBtn : nextBtn).focus({ preventScroll: true });
     else if (!a || a === document.body) { if (!nextBtn.disabled) nextBtn.focus({ preventScroll: true }); }
     // The PDF pages drawn around the reader are counted as the two-page book counts them.
-    if (pdf.doc && currentPages.length && currentPages[0].pdf) renderAround(onePage ? toSpread(idx) : idx);
+    // (pdf.url, not pdf.doc: a document being opened again after a held request still counts.)
+    if (pdf.url && currentPages.length && currentPages[0].pdf) renderAround(onePage ? toSpread(idx) : idx);
   }
 
   function setManualZoom(scale) {
@@ -1193,7 +1204,22 @@ function loadPdfJs() {
         subtitleEl.textContent = label('Loading… ' + pct + '%');
       },
       done() { fill.style.width = '100%'; stat.textContent = 'Preparing pages…'; },
-      fail(msg) { wrap.classList.add('failed'); stat.textContent = msg || 'Could not load this manual.'; }
+      // A failed (or held) download says so plainly and offers Try again, which opens the
+      // manual afresh (27 Nov 2026). The button takes the focus, so Enter, A or a remote's OK
+      // presses it.
+      fail(msg, retry) {
+        wrap.classList.add('failed');
+        stat.textContent = msg || 'Could not load this manual.';
+        subtitleEl.textContent = label('Unavailable');
+        if (typeof retry !== 'function') return;
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'manual-zoom-btn manual-retry';
+        btn.textContent = 'Try again';
+        btn.addEventListener('click', () => { btn.disabled = true; retry(); });
+        wrap.appendChild(btn);
+        try { btn.focus({ preventScroll: true }); } catch (e) {}
+      }
     };
   }
 
@@ -1245,7 +1271,8 @@ function loadPdfJs() {
     } catch (e) {
       // Stale open? Then the newer one owns the UI -- say nothing.
       if (!overlay.classList.contains('open') || currentPages !== pages) return;
-      if (progress) progress.fail();
+      (progress || showManualLoading(device.model)).fail('Could not load this manual. Check the connection and try again.',
+        () => window.openManualBooklet(device, pages));
       subtitleEl.textContent = 'Instruction Manual · ' + device.model + ' · Unavailable';
       console.warn('Manual for ' + device.id + ' could not be loaded:', e && e.message || e);
       return;
@@ -1283,21 +1310,160 @@ function loadPdfJs() {
 
   function dropPdf() {
     pdf.token++;
+    clearInterval(pdf.kick); pdf.kick = 0;
     for (const u of pdf.urls.values()) { try { URL.revokeObjectURL(u); } catch (e) {} }
-    pdf.urls.clear(); pdf.busy.clear();
+    pdf.urls.clear(); pdf.busy.clear(); pdf.failedAt.clear();
     if (pdf.task) { try { pdf.task.destroy(); } catch (e) {} }
-    pdf.task = null; pdf.doc = null; pdf.url = '';
+    pdf.task = null; pdf.doc = null; pdf.url = ''; pdf.onProgress = null; pdf.reopening = null;
   }
 
-  // One booklet page (pages[i - 1]) drawn into a picture. A PDF page that holds
-  // a two-page spread is drawn half at a time, so each turn is one real page.
-  async function renderPdfPage(i, token) {
-    const pg = currentPages[i - 1];
-    if (!pg || !pg.pdf || pdf.urls.has(i) || pdf.busy.has(i) || !pdf.doc) return;
-    pdf.busy.add(i);
+  /* A HELD REQUEST NEVER STOPS THE BOOK (27 Nov 2026, a reader's picture: the Tetris manual at
+     "pages 14-15 of 20" as dark blocks, where opening the window again drew it whole).
+     Cause, reproduced on a cold cache: pdf.js reads a manual a byte range at a time, and when
+     one range request is held (sent, never answered: a slow or dropped line), the page that
+     needs it waits for ever. The pages were drawn one after another on one promise chain, so
+     that one page held every page after it, for this manual and every manual opened after it
+     until the site was loaded again; and pdf.js never asks again for a range it is already
+     waiting for. Now:
+       - every wait on pdf.js (opening, a page) is given up when no bytes have arrived for
+         PDF_STALL_MS (pdf.js reports each piece read, so a slow line that is still reading
+         never counts as held), and a page the reader has turned well past is not waited for;
+       - a held page opens the document again (the pages already drawn are kept), so its
+         ranges are asked for again;
+       - the pages are drawn by one worker that always takes the nearest page the reader
+         wants now, not a queue of where the reader used to be;
+       - a page that failed is tried again a few seconds later while it is still near. */
+  const PDF_STALL_MS = 15000;
+  function pdfStallGuard(promise, stillWanted) {
+    pdf.lastProgress = Date.now();
+    return new Promise((resolve, reject) => {
+      let settled = false;
+      const t = setInterval(() => {
+        if (settled) return;
+        if (stillWanted && !stillWanted()) {
+          settled = true; clearInterval(t);
+          const e = new Error('no longer wanted'); e.passed = true; reject(e); return;
+        }
+        if (Date.now() - pdf.lastProgress < PDF_STALL_MS) return;
+        settled = true; clearInterval(t);
+        const e = new Error('no data for ' + (PDF_STALL_MS / 1000) + ' s'); e.stalled = true; reject(e);
+      }, 500);
+      promise.then(v => { if (!settled) { settled = true; clearInterval(t); resolve(v); } },
+                   e => { if (!settled) { settled = true; clearInterval(t); reject(e); } });
+    });
+  }
+  /* THE SITE READS THE BYTES ITSELF (27 Nov 2026). pdf.js only reports a range once the whole
+     range has arrived, so it could not tell a slow line (still reading) from a held request
+     (nothing coming). The manual's byte ranges are now fetched here and handed to pdf.js
+     (its PDFDataRangeTransport, the same range reading as before): every piece read counts as
+     progress, a request that brings nothing for PDF_RANGE_HELD_MS is cancelled and asked for
+     again (a few times, a little later each time), and the bytes read so far show while the
+     manual opens. The file's length comes from a HEAD request, as the index check makes. */
+  const PDF_RANGE_HELD_MS = 10000;
+  async function pdfLength(url) {
+    const ctl = new AbortController();
+    const t = setTimeout(() => ctl.abort(), PDF_STALL_MS);
     try {
-      const page = await pdf.doc.getPage(pg.pdf);
-      if (token !== pdf.token) return;
+      const r = await fetch(url, { method: 'HEAD', mode: 'cors', signal: ctl.signal });
+      if (!r.ok) throw new Error('HTTP ' + r.status);
+      const n = +r.headers.get('Content-Length');
+      if (!(n > 0)) throw new Error('no length');
+      return n;
+    } finally { clearTimeout(t); }
+  }
+  function pdfFetchRange(T, url, begin, end, tries) {
+    if (T.cwAborted) return;
+    const ctl = new AbortController();
+    T.cwCtl.add(ctl);
+    let last = Date.now();
+    const watch = setInterval(() => { if (Date.now() - last > PDF_RANGE_HELD_MS) ctl.abort(); }, 1000);
+    (async () => {
+      const r = await fetch(url, { headers: { Range: 'bytes=' + begin + '-' + (end - 1) }, mode: 'cors', signal: ctl.signal });
+      if (r.status !== 206 && r.status !== 200) throw new Error('HTTP ' + r.status);
+      const rd = r.body.getReader(), parts = [];
+      let got = 0;
+      for (;;) {
+        const { value, done } = await rd.read();
+        if (done) break;
+        parts.push(value); got += value.byteLength;
+        last = Date.now();
+        if (!T.cwAborted) { T.cwRead += value.byteLength; pdf.lastProgress = last; if (pdf.task === T.cwTask && pdf.onProgress) { try { pdf.onProgress({ loaded: T.cwRead }); } catch (e) {} } }
+      }
+      let buf = new Uint8Array(got), o = 0;
+      for (const x of parts) { buf.set(x, o); o += x.byteLength; }
+      if (r.status === 200) buf = buf.subarray(begin, end);   // a server that sent the whole file
+      if (buf.byteLength !== end - begin) throw new Error('short range');
+      return buf;
+    })().then(buf => {
+      clearInterval(watch); T.cwCtl.delete(ctl);
+      if (!T.cwAborted) { try { T.onDataRange(begin, buf); } catch (e) {} }
+    }, e => {
+      clearInterval(watch); T.cwCtl.delete(ctl);
+      if (T.cwAborted) return;
+      if (tries < 5) setTimeout(() => pdfFetchRange(T, url, begin, end, tries + 1), 1000 * (tries + 1));
+      else console.warn('[manuals] bytes ' + begin + '-' + end + ' did not arrive:', e && e.message || e);
+    });
+  }
+  async function openPdfTask(lib, url, token) {
+    // Only what is needed is fetched: R2 answers byte ranges, so opening a
+    // ten-megabyte manual reads its first pages, not the whole file.
+    const len = await pdfStallGuard(pdfLength(url));
+    if (token !== pdf.token) throw new Error('closed');
+    const T = new lib.PDFDataRangeTransport(len, null);
+    T.cwCtl = new Set(); T.cwRead = 0; T.cwAborted = false;
+    T.requestDataRange = (begin, end) => pdfFetchRange(T, url, begin, end, 0);
+    T.abort = () => { T.cwAborted = true; for (const c of T.cwCtl) { try { c.abort(); } catch (e) {} } T.cwCtl.clear(); };
+    const task = lib.getDocument({ range: T, length: len, disableAutoFetch: true, disableStream: true, rangeChunkSize: 262144 });
+    T.cwTask = task;
+    task.onProgress = () => { if (pdf.task === task) pdf.lastProgress = Date.now(); };
+    return task;
+  }
+  // The held document is let go and the same manual opened again; true once it is open.
+  function reopenPdf(token) {
+    if (pdf.reopening) return pdf.reopening;
+    const url = pdf.url;
+    pdf.reopening = (async () => {
+      try {
+        const lib = await loadPdfJs();
+        if (token !== pdf.token) return false;
+        if (pdf.task) { try { pdf.task.destroy(); } catch (e) {} }
+        pdf.doc = null;
+        pdf.task = await openPdfTask(lib, url, token);
+        if (token !== pdf.token) return false;
+        const doc = await pdfStallGuard(pdf.task.promise);
+        if (token !== pdf.token) return false;
+        pdf.doc = doc;
+        return true;
+      } catch (e) {
+        if (token === pdf.token) console.warn('[manuals] the manual could not be opened again:', e && e.message || e);
+        return false;
+      } finally {
+        if (token === pdf.token) pdf.reopening = null;
+      }
+    })();
+    return pdf.reopening;
+  }
+
+  // Booklet page i (its .i; the blank page an odd booklet gets before its back cover has none,
+  // so the back cover is not at index i - 1).
+  function pdfPageByI(i) {
+    for (const p of currentPages) if (p.i === i && p.pdf) return p;
+    return null;
+  }
+
+  // One booklet page drawn into a picture: 'ok', 'held' (no data came), 'passed' (the reader
+  // turned well past it; pdf.js keeps what it read) or 'error'.
+  // A PDF page that holds a two-page spread is drawn half at a time, so each turn is one real page.
+  async function renderPdfPage(i, token) {
+    const pg = pdfPageByI(i);
+    if (!pg || pdf.urls.has(i)) return 'ok';
+    if (pdf.busy.has(i) || !pdf.doc) return 'error';
+    const mine = {};
+    pdf.busy.set(i, mine);
+    const wanted = () => token === pdf.token && pdfWanted(pdf.at).indexOf(i) >= 0;
+    try {
+      const page = await pdfStallGuard(pdf.doc.getPage(pg.pdf), wanted);
+      if (token !== pdf.token) return 'ok';
       const vp1 = page.getViewport({ scale: 1 });
       const srcW = pg.half ? vp1.width / 2 : vp1.width;
       const scale = pdf.width / srcW;
@@ -1306,24 +1472,30 @@ function loadPdfJs() {
       canvas.width = Math.round(srcW * scale); canvas.height = Math.round(vp.height);
       const ctx = canvas.getContext('2d', { alpha: false });
       ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, canvas.width, canvas.height);
-      await page.render({ canvasContext: ctx, viewport: vp }).promise;
+      await pdfStallGuard(page.render({ canvasContext: ctx, viewport: vp }).promise, wanted);
       const blob = await new Promise(res => canvas.toBlob(res, 'image/jpeg', 0.88));
       canvas.width = canvas.height = 0;   // give the pixels back now, not at GC
       try { page.cleanup(); } catch (e) {}
-      if (token !== pdf.token || !blob) return;
+      if (token !== pdf.token) return 'ok';
+      if (!blob) return 'error';
+      if (pdf.urls.has(i)) return 'ok';
       const url = URL.createObjectURL(blob);
       pdf.urls.set(i, url);
-      if (bookEl && Math.abs(i - pdf.at) <= PDF_KEEP) bookEl.querySelectorAll('img[data-pdf-i="' + i + '"]').forEach(img => { img.src = url; });
+      pdf.failedAt.delete(i);
+      if (bookEl && Math.abs(i - pdf.at) <= PDF_KEEP) bookEl.querySelectorAll('img[data-pdf-i="' + i + '"]').forEach(img => {
+        img.src = url;
+        if (img.parentNode && img.parentNode.classList) img.parentNode.classList.remove('pending');
+      });
+      return 'ok';
     } catch (e) {
+      if (e && e.passed) return 'passed';
       if (token === pdf.token) console.warn('[manuals] page ' + i + ' could not be drawn:', e && e.message || e);
+      return e && e.stalled ? 'held' : 'error';
     } finally {
-      pdf.busy.delete(i);
+      if (pdf.busy.get(i) === mine) pdf.busy.delete(i);
     }
   }
 
-  // The open page(s) first, then the next few, then the one behind: a turn
-  // always lands on pages already drawn. One page at a time, so the reader's
-  // own page never waits behind ten others.
   // Only the pages near the reader hold a decoded picture; the rest keep their
   // small JPEG (pdf.urls) and show the page colour until they come near again.
   const PDF_KEEP = 6;
@@ -1332,21 +1504,48 @@ function loadPdfJs() {
     if (!bookEl) return;
     bookEl.querySelectorAll('img[data-pdf-i]').forEach(img => {
       const i = +img.dataset.pdfI, near = Math.abs(i - at) <= PDF_KEEP;
-      const want = near ? (pdf.urls.get(i) || BLANK_PNG) : BLANK_PNG;
+      const want = (near && pdf.urls.get(i)) || PAPER_PNG;
       if (img.src !== want) img.src = want;
+      if (img.parentNode && img.parentNode.classList) img.parentNode.classList.toggle('pending', !pdf.urls.has(i));
     });
   }
-  let _renderChain = Promise.resolve();
+  // The pages the reader wants, nearest first: the open page(s), the next few, the one behind.
+  function pdfWanted(at) {
+    return [0, 1, 2, 3, 4, 5, -1, -2].map(k => at + k).filter(p => pdfPageByI(p));
+  }
+  const PDF_RETRY_MS = 4000;
+  let _drawToken = -1;
+  // The one worker: draws the nearest wanted page, one at a time, so the reader's own page
+  // never waits behind pages the reader has already turned past.
+  async function drawPdfPages(token) {
+    _drawToken = token;
+    try {
+      while (token === pdf.token) {
+        if (!pdf.doc) { if (!(await reopenPdf(token))) return; continue; }
+        const now = Date.now();
+        const next = pdfWanted(pdf.at).find(p => !pdf.urls.has(p) && !pdf.busy.has(p) && !(now - (pdf.failedAt.get(p) || 0) < PDF_RETRY_MS));
+        if (!next) return;
+        const r = await renderPdfPage(next, token);
+        if (token !== pdf.token) return;
+        if (r === 'held') { pdf.failedAt.set(next, Date.now()); if (!(await reopenPdf(token))) return; }
+        else if (r === 'error') pdf.failedAt.set(next, Date.now());
+      }
+    } finally {
+      if (_drawToken === token) _drawToken = -1;
+    }
+  }
   // flipIdx = StPageFlip's current page index. One-up books have no blank
   // leaves (page i is index i - 1); two-up books have one before the cover.
   function renderAround(flipIdx) {
-    const at = flipIdx;
-    applyPdfWindow(at);
-    const token = pdf.token, n = currentPages.length;
-    const want = [0, 1, 2, 3, 4, 5, -1, -2].map(k => at + k).filter(p => p >= 1 && p <= n);
-    _renderChain = _renderChain.then(async () => {
-      for (const p of want) { if (token !== pdf.token) return; await renderPdfPage(p, token); }
-    });
+    applyPdfWindow(flipIdx);
+    if (!pdf.url) return;
+    if (_drawToken !== pdf.token) drawPdfPages(pdf.token);
+    // While the manual is open, a page that failed, or a document that could not be opened
+    // again, is tried again every few seconds (the worker stops when nothing is left to draw).
+    if (!pdf.kick) pdf.kick = setInterval(() => {
+      if (!overlay || !overlay.classList.contains('open') || !pdf.url) { clearInterval(pdf.kick); pdf.kick = 0; return; }
+      if (_drawToken !== pdf.token && pdfWanted(pdf.at).some(p => !pdf.urls.has(p))) drawPdfPages(pdf.token);
+    }, PDF_RETRY_MS);
   }
 
   /* THE BOOKLET'S SHAPE COMES FROM THE MANUAL (2026-10-17, two tests).
@@ -1418,36 +1617,51 @@ function loadPdfJs() {
     beginOpen(name, model, pages);
     applyShape(pages, sh);
     const progress = showManualLoading(model);
+    /* THE BOOK IS BUILT ONLY WHEN IT CAN BE SHOWN (27 Nov 2026): the manual open, its page count
+       and page shape known (from the index, or measured from the file when the index differs)
+       and its first page drawn. Until then the window shows the loading bar, with the bytes
+       read so far; a download that fails, or brings nothing for PDF_STALL_MS, ends in a plain
+       message and Try again. */
+    const open = () => currentPages === pages && overlay.classList.contains('open');
+    const kb = n => n >= 1048576 ? (n / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round(n / 1024)) + ' KB';
+    let stage = 0.1, stageText = 'Reading the manual';
+    const say = (f, t) => { stage = f; stageText = t; progress.update(f, t); };
     try {
-      progress.update(0.1, 'Reading the manual');
+      say(0.1, 'Reading the manual');
       const lib = await loadPdfJs();
       if (currentPages !== pages) return;
-      if (pdf.url !== m.url) {
+      if (pdf.url !== m.url || !pdf.doc) {
         dropPdf();
         pdf.url = m.url;
-        // Only what is needed is fetched: R2 answers byte ranges, so opening a
-        // ten-megabyte manual reads its first pages, not the whole file.
-        pdf.task = lib.getDocument({ url: m.url, disableAutoFetch: true, disableStream: true, rangeChunkSize: 262144 });
-        pdf.doc = await pdf.task.promise;
+        pdf.onProgress = p => { if (open() && p && p.loaded > 0) progress.update(stage, stageText + ' · ' + kb(p.loaded)); };
+        pdf.task = await openPdfTask(lib, m.url, pdf.token);
+        pdf.doc = await pdfStallGuard(pdf.task.promise);
       }
-      if (currentPages !== pages || !overlay.classList.contains('open')) return;
-      progress.update(0.6, 'Drawing the first pages');
+      if (!open()) return;
+      say(0.4, 'Reading the page sizes');
       if (!sh || sh.p !== pdf.doc.numPages) {
         // The index is a quick lookup; the file is the authority.
-        sh = await measurePdfShape(pdf.doc);
-        if (currentPages !== pages || !overlay.classList.contains('open')) return;
+        sh = await pdfStallGuard(measurePdfShape(pdf.doc));
+        if (!open()) return;
         pages.splice(0, pages.length, ...pdfPagesFor(sh.p, sh));
         applyShape(pages, sh);
       }
+      say(0.6, 'Drawing the first pages');
       pdf.width = pdfRenderWidth();
       pdf.at = 1;
-      await renderPdfPage(1, pdf.token);
-      if (currentPages !== pages || !overlay.classList.contains('open')) return;
+      const r = await renderPdfPage(1, pdf.token);
+      if (!open()) return;
+      if (r !== 'ok' || !pdf.urls.has(1)) { const e = new Error('the front cover could not be drawn'); e.stalled = r === 'held'; throw e; }
+      pdf.onProgress = null;
       progress.done();
     } catch (e) {
-      if (currentPages !== pages || !overlay.classList.contains('open')) return;
-      progress.fail();
-      subtitleEl.textContent = 'Instruction Manual · ' + model + ' · Unavailable';
+      if (!open()) return;
+      pdf.onProgress = null;
+      // Opened afresh by Try again (the held or failed document is let go first).
+      dropPdf();
+      progress.fail(e && e.stalled ? 'The manual stopped downloading. Check the connection and try again.'
+                                   : 'Could not load this manual. Check the connection and try again.',
+                    () => window.openManualPdf(device, m));
       console.warn('[manuals] PDF manual could not be opened:', e && e.message || e);
       return;
     }

@@ -59,7 +59,7 @@
   })();
   const LS = 'gnw.variants.v1';
   /* The tables' own cache tag: bump it whenever build_variants.mjs is re-run. */
-  const TABLES = '2.3.0-ddvar1';   // 26 Nov: the N64 table gains the 64DD disks, one tile per game (was 2.3.0-prepolish1)
+  const TABLES = '2.3.1';   // 26 Nov: the N64 table gains the 64DD disks, one tile per game (was 2.3.0-prepolish1)
   const T = {};           // sys -> { by12: Map(sha12 -> row), ids: {}, groups: [] }
   const loading = {};     // sys -> Promise
   let version = 0;        // bumps when a table lands
@@ -329,14 +329,17 @@
     const best = new Map();
     let any = false;
     for (const d of list) {
+      /* A translation or hack is never a tile (3 Nov). It has a table row, so its tileKey is never null: it is
+         passed over here without working out its home shelf (that read every title loaded). */
+      if (isTH(d)) { any = true; continue; }
       const k = tileKey(d); if (!k) continue;
       any = true;
-      if (isTH(d)) continue;   // a translation or hack is never a tile (3 Nov)
       const b = best.get(k);
       if (!b || better(d, b)) best.set(k, d);
     }
     if (!any) return list;
     return list.filter(d => {
+      if (isTH(d)) return false;   // never best for its key (above), so never kept, as before
       const k = tileKey(d);
       if (!k) return true;
       return best.get(k) === d;
@@ -1181,7 +1184,8 @@
 
   /* ---------------------------------------------------------------- wiring */
   function landed(sys) {
-    if (window.Emby && typeof Emby.reseedGameTiles === 'function') { try { Emby.reseedGameTiles(); } catch (e) {} }
+    /* only: []: no shelf's list changed; emby.js's kept pools see the new version for themselves. */
+    if (window.Emby && typeof Emby.reseedGameTiles === 'function') { try { Emby.reseedGameTiles({ only: [] }); } catch (e) {} }
     const dm = document.getElementById('device-modal');
     if (dm && openDrawerId()) decorateDrawer();
     PLAY_OVS.forEach(renderPicker);

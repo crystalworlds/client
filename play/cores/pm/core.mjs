@@ -44,11 +44,11 @@
  * exactly as before: nothing in that path changed.
  */
 import { CoreError } from '../../host/core-api.mjs';
-import { Link, linkable, LINK_GAP, LINK_W, LINK_H } from './link.mjs?v=2.3.0';
-import { cheatEngine } from '../cheats-core.mjs?v=2.3.0';
+import { Link, linkable, LINK_GAP, LINK_W, LINK_H } from './link.mjs?v=2.3.1';
+import { cheatEngine } from '../cheats-core.mjs?v=2.3.1';
 
 const BASE = new URL('../../pokemini/', import.meta.url);
-const WASM = new URL('pokemini.wasm?v=2.3.0', BASE);     // index.html _pmLaunchCart's tag
+const WASM = new URL('pokemini.wasm?v=2.3.1', BASE);     // index.html _pmLaunchCart's tag
 const STATES = new URL('pm-states.json', BASE);
 const SCRIPTS = new URL('demo-scripts.json', BASE);
 
@@ -326,10 +326,21 @@ export async function create(env) {
     if (colour) out.set(new Uint8Array((hp || palOf(Y)).buffer.slice(0)), HEAD + n + FB);
     return out;
   }
+  /* A STATE AS THE LOAD WILL PUT IT IN (29 Nov 2026). A load lets every key go (keys 0; the host then sends what is
+     held at that moment), so the keys held while a state is taken are not part of what it restores. They were still
+     in the saved bytes (the key register and the keys held), so a state taken with a key down never read back as
+     itself (the Continue row's read-back check). The state is now taken with the keys let go, and the whole live
+     machine is then put back byte for byte, so the game playing feels nothing. */
+  function released(Y, held, take) {
+    if (!held) return take();
+    const at = Y.pm_state_ptr(), live = new Uint8Array(Y.memory.buffer, at, STATE_SIZE).slice();
+    try { Y.pm_set_keys(0); return take(); }
+    finally { new Uint8Array(Y.memory.buffer, at, STATE_SIZE).set(live); }
+  }
   function serialize() {
     if (!cart) throw new CoreError('unsupported', 'nothing is running');
-    if (!linked) return containerOf(X, heldFrame, heldPal);
-    const a = containerOf(X, heldFrame, heldPal), b = containerOf(XB, heldFrameB, heldPalB);
+    if (!linked) return released(X, keys, () => containerOf(X, heldFrame, heldPal));
+    const a = released(X, keys, () => containerOf(X, heldFrame, heldPal)), b = released(XB, padB, () => containerOf(XB, heldFrameB, heldPalB));
     const out = new Uint8Array(16 + a.length + b.length), dv = new DataView(out.buffer);
     dv.setUint32(0, MAGIC_LINK, true); dv.setUint32(4, VERSION, true); dv.setUint32(8, a.length, true); dv.setUint32(12, b.length, true);
     out.set(a, 16); out.set(b, 16 + a.length);

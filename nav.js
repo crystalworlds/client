@@ -163,7 +163,7 @@
     /* The top line: the old top bar (gone), else the person's picture at the right of the site's mark (cws-reach.mjs, 12 Nov). */
     { id: 'nav', root: () => document.querySelector('header') || document.getElementById('cw-me'), items: r => focusablesIn(r) },
     { id: 'toolbar', root: toolbarRow, roving: true, prefer: '.view-mode-icon-btn.active',
-      items: r => Array.from(r.querySelectorAll('button')).filter(b => !b.disabled && !b.closest('.vgames-menu, .vtb-menu') && !b.classList.contains('vg-tab') && visible(b)) },   // an open Views/Sorting/Display menu keeps its own items; the Systems tab (right edge) is reached from the wall (29 Oct)
+      items: r => Array.from(r.querySelectorAll('button')).filter(b => !b.disabled && !b.closest('.vgames-menu, .vtb-menu') && !b.classList.contains('vg-tab') && !b.classList.contains('vj-tab') && visible(b)) },   // an open Views/Sorting/Display menu keeps its own items; the Systems tab (right edge) is reached from the wall (29 Oct)
     { id: 'search', root: () => document.querySelector('#view-media .collection-toolbar .filter-bar'), items: r => focusablesIn(r) },
     /* THE WINDOW UNDER THE BAR (22 Oct): Home, About and Timeline (emby.js aboutSet) hang
        under the search bar while the tiles behind are inert. Down from the bar goes into it and the
@@ -310,7 +310,15 @@
   }
   function tabMove(a, dir) {
     if (dir === 'left') return go(recalled(zoneById('grid')) || liveItems(zoneById('grid'))[0] || firstSensible(), false);
+    /* THE JUMP TO TAB SITS JUST ABOVE THE SYSTEMS TAB (28 Nov 2026): Up from the Systems tab reaches it,
+       Down from it comes back; Left from either goes to the wall. Opening is A / Enter / OK, as for Systems. */
+    if (dir === 'up' && a.classList.contains('vg-tab')) { const j = jumpTab(); if (j) return go(j, false); }
+    if (dir === 'down' && a.classList.contains('vj-tab')) { const s = systemsTab(); if (s) return go(s, false); }
     return true;
+  }
+  function jumpTab() {
+    const c = document.querySelector('#view-media .vj-tab');
+    return c && visible(c) && !gamesMenuOpen() ? c : null;
   }
 
   /* ------------------------------------------------------------ memory */
@@ -1166,7 +1174,7 @@
        wall, and D-pad Down moved the wall and shut the menu). With the menu open and the focus
        outside it, any arrow goes into the menu (emby.js vgOpenMenu also puts it there on open). */
     if (gamesMenuOpen() && !ZONE_DIRS.has(dir)) { const it = menuItems(); const lit = it.find(b => b.classList.contains('active') && b.closest('.vggrid')); if (it.length) return go(lit || it[0], false); }
-    if (a.classList && a.classList.contains('vg-tab')) return tabMove(a, dir);
+    if (a.classList && (a.classList.contains('vg-tab') || a.classList.contains('vj-tab'))) return tabMove(a, dir);
 
     /* A HOOK FOR THE WELCOME (cws-reach.mjs, 16 Nov 2026): without a vault, Down from the person button
        and Right from Home's film slide the tucked welcome out. True: the press was taken there. */

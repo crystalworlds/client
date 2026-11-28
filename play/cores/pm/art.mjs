@@ -66,7 +66,7 @@ async function describeLink(ctx) {
   let src = null;
   try { src = c.toDataURL('image/png'); } catch (_) { return null; }  // a picture the page may not read: the plain screens
   return { kind: 'pm-link:' + key, src, ar: LINK_ART_W / SHELL_H, l: WIN_X / LINK_ART_W, t: WIN_Y / SHELL_H,
-    w: (LINK_ART_W - 2 * WIN_X) / LINK_ART_W, h: WIN_H / SHELL_H, opaque: true, band: BAND, measureGlass: false,
+    w: (LINK_ART_W - 2 * WIN_X) / LINK_ART_W, h: WIN_H / SHELL_H, opaque: true, band: BAND, measureGlass: false, headroom: true,   // 27 Nov 2026: its art buttons (C on the top) clear of the Control Bar
     gap: { from: WIN_W / (WIN_W * 2 + LINK_GAP), to: (WIN_W + LINK_GAP) / (WIN_W * 2 + LINK_GAP) },
     /* Player 1's on-screen buttons sit on player 1's console, the left part of the picture. */
     overlayView: { cut: [0, 0, LINK_ART_W / SHELL_W, 1] } };
@@ -77,7 +77,8 @@ export async function describe(ctx) {
   const key = shellFor(ctx);
   const src = await shellSrc(key);
   if (!src) return null;
-  return { kind: key, src, ar: BEZEL.ar, l: BEZEL.l, t: BEZEL.t, w: BEZEL.w, h: BEZEL.h, opaque: true, band: BAND, measureGlass: false };
+  return { kind: key, src, ar: BEZEL.ar, l: BEZEL.l, t: BEZEL.t, w: BEZEL.w, h: BEZEL.h, opaque: true, band: BAND, measureGlass: false,
+    headroom: true };   // 27 Nov 2026: the whole device's art buttons (C on the top) are fitted clear of the Control Bar
 }
 
 /* ------------------------------------------------------------------ rumble

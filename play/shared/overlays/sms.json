@@ -76,7 +76,8 @@
   {
    "id": "reset",
    "label": "Reset",
-   "input": "ShiftRight"
+   "input": "ShiftRight",
+   "when": "consoleReset"
   }
  ],
  "provenance": [

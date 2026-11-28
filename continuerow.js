@@ -43,9 +43,9 @@
  *   Tetris Jr.        window.game.serialize / deserialize (its own save slots')
  *   NES / Famicom / FDS  NES.saveState / NES.loadState and NES.flushSave (battery),
  *                     play/nes/app.js; window.__continue wins if it
- *                     is ever published. On a core without the state export the
- *                     title is recorded and relaunches without a save.
- *   Colour twins      no state API: recorded, relaunch only
+ *                     is ever published. On a core without the state export
+ *                     nothing is kept (28 Nov 2026: only what can be continued).
+ *   Nintendo 64 / 64DD  no save states yet (state.supported false): no card
  * An iframe system whose save is asynchronous (the Game Boy's worker round trip)
  * asks closeOverlay to keep the frame for at most HOLD_MS, silenced first, and
  * the frame is replaced the moment the save lands.
@@ -184,6 +184,14 @@
   const _known = new Map();         // device id -> { hidden }
   let _knownReady = false;
   function know(r) { if (r && r.id) _known.set(r.id, { hidden: !!r.hidden }); }
+  /* ONLY WHAT CAN BE CONTINUED (28 Nov 2026: Mario Kart 64 showed on the row with nothing saved, "A game
+     should only be added to the Continue row when it can actually be continued"). A card means a resume
+     save: the machine's state, put back exactly where the player left. A record with no state (a core with
+     no save states yet, state.supported false: the Nintendo 64 and its 64DD) could only boot the game
+     from power on, which its tile already does, and its battery or Controller Pak save loads on any boot,
+     so it is never written (onPlayClose), never drawn or listed, and an old one is deleted by the load
+     sweep. Those cards come back by themselves once the core has save states. */
+  const canContinue = r => !!(r && r.state != null);
   async function listGames() {
     try {
       const all = (await txn('readonly', st => st.getAll())) || [];
@@ -355,8 +363,8 @@
        'gnw-continue-rewind' / 'rewind'  its rewind history
      That is all of it: the row keeps nothing per game in localStorage, the
      vault, a server or any cache, and a card's picture is the record's own
-     data URL (no blob URL to revoke). Undo (the toast, about 8 s) puts back the
-     copy held in memory for that time; when the toast goes, the copy goes.
+     data URL (no blob URL to revoke). Since 26 Nov 2026 nothing is deleted until the Undo
+     message (30 s) has gone, and Undo only takes the waiting removal away (see "remove").
      The next close of that game after 30 s or more of play makes a new card.
      NEVER DELETED HERE, ON PURPOSE: the game's own memory and the player's own
      saves. Cartridge battery RAM, EEPROM and FDS disk writes (the Game Boy's
@@ -375,21 +383,11 @@
     _known.delete(id);
     return { rec, rw };
   }
-  /* Undo: the deleted record and history back as they were, unless a new save
-     of that game has been written meanwhile (that one is newer: it wins). */
-  async function undeleteGame(d) {
-    if (!d || !d.rec) return false;
-    if (await getGame(d.rec.id)) return false;
-    if (d.rw) { try { await txn('readwrite', st => st.put(d.rw, d.rec.id), true); } catch (e) {} }
-    await txn('readwrite', st => st.put(d.rec, d.rec.id));
-    know(d.rec);
-    return true;
-  }
-
   /* ORPHANS (2026-10-11): Continue data with no card, deleted once per page
      load (and callable as ContinueRow._sweepOrphans):
        - a record marked `hidden: true` (a card removed under the old "mark,
          never delete" rule) and its rewind history;
+       - a record with no state (nothing to continue, canContinue; 28 Nov 2026);
        - a rewind history whose card is gone, or older than its card or kept
          against a card that says it has none (another save's timeline, which
          getRewind would never use);
@@ -400,12 +398,21 @@
      play page's own database (battery saves and save slots). */
   const ORPHAN_GRACE_MS = 60000;
   async function sweepOrphans() {
-    const out = { hiddenRecords: 0, rewinds: 0, bytes: 0 };
+    const out = { hiddenRecords: 0, rewinds: 0, bytes: 0, noState: 0 };
     let all;
     try { all = (await txn('readonly', st => st.getAll())) || []; } catch (e) { return out; }
     const hidden = all.filter(r => r && r.hidden);
-    const cards = new Map(all.filter(r => r && !r.hidden).map(r => [r.id, r]));
+    const cards = new Map(all.filter(r => r && !r.hidden && canContinue(r)).map(r => [r.id, r]));
     const size = v => { try { return v == null ? 0 : (v.byteLength != null ? v.byteLength : JSON.stringify(v).length); } catch (e) { return 0; } };
+    // A record with no state is no card (canContinue, 28 Nov 2026): deleted quietly; its history, if any, goes below as an orphan.
+    const noState = all.filter(r => r && !r.hidden && !canContinue(r));
+    if (noState.length) {
+      try {
+        await txn('readwrite', st => { noState.forEach(r => st.delete(r.id)); });
+        noState.forEach(r => { _known.delete(r.id); out.bytes += size(r.thumb); });
+        out.noState = noState.length;
+      } catch (e) { console.warn('[continue] could not delete records with nothing to continue:', e && e.message || e); }
+    }
     if (hidden.length) {
       try {
         await txn('readwrite', st => { hidden.forEach(r => st.delete(r.id)); });
@@ -860,6 +867,7 @@
       s.on = playingNow(overlayId);
       if (s.on && !s.looked) historyLook(overlayId, s);
       if (s.real >= MIN_PLAY_MS && (!s.kept || s.real - s.kept >= HISTORY_EVERY_MS)) historySave(overlayId, s);
+      checkpointDue(overlayId, s);   // periodic saving while playing (28 Nov 2026, see checkpoint)
     }
   }
   /* WHERE THIS SESSION CAME FROM (decided 2026-10-07, see MIN_PLAY_MS):
@@ -943,6 +951,7 @@
             if (f && typeof f.then === 'function' && frame) _holds.set(frame, Promise.race([Promise.resolve(f).catch(() => {}), new Promise(r => setTimeout(r, HOLD_MS))]));
           } catch (e) {}
         }
+        if (sess && sess.ckN) setTimeout(refresh, 0);   // a save taken while playing is drawn now (28 Nov 2026)
         return;
       }
       window.__continueLastClose = { id: deviceId, origin, playedMs: Math.round(played), saved: true,
@@ -953,8 +962,9 @@
       /* Write the card and its history. Under 30 s the store is asked again:
          no entry means nothing is written; a hidden one stays hidden. */
       const keep = r => (async () => {
+        // No state, nothing to continue (28 Nov 2026, canContinue): nothing is written, however long the play; a card it has keeps its save.
+        if (r.state == null) { window.__continueLastClose = Object.assign({}, window.__continueLastClose, { saved: false, reason: 'no-state' }); return; }
         if (!long) {
-          if (r.state == null) { window.__continueLastClose = Object.assign({}, window.__continueLastClose, { saved: false, reason: 'no-state' }); return; }
           const cur = await getGame(r.id);
           if (!cur) { window.__continueLastClose = Object.assign({}, window.__continueLastClose, { saved: false, reason: 'first-peek' }); return; }
           if (cur.hidden) r.hidden = true;
@@ -962,7 +972,7 @@
         let rw = null;
         try { rw = await packRewind(pre); } catch (e) { rw = null; }
         pre = null;
-        const ok = await putGame(r, rw);
+        const ok = await queuedPut(r, rw);   // in order with the saves taken while playing (28 Nov 2026)
         window.__continueLastSave = { id: r.id, ok, at: Date.now(), playedMs: Math.round(played), short: !long, hidden: !!r.hidden,
           stateBytes: r.state && r.state.byteLength != null ? r.state.byteLength : (r.state ? JSON.stringify(r.state).length : 0),
           rewind: rw ? { frames: rw.n, frameBytes: rw.size, rawBytes: rw.rawBytes, bytes: rw.total || rw.bytes.byteLength, enc: rw.enc, packMs: rw.packMs } : null };
@@ -1050,6 +1060,94 @@
     if (p) _holds.delete(frame);
     return p || null;
   }
+
+  /* ------------------------------------------------------ saving while playing
+     PERIODIC SAVING (28 Nov 2026; the owner: "so progress isn't lost if the app or browser crashes").
+     Until now this save was taken only when the play window closed (onPlayClose), so a crash, a killed
+     browser or a closed tab lost the whole visit. Now, while the window is open, the same save is also taken
+     every CHECKPOINT_EVERY_MS of real play (the play clock above) and when the page is hidden (another tab,
+     the phone's home screen, the window minimised or closed). It keeps the close's own rules: 30 s of play
+     for a new session, a card session only once its save is in, a game that has started (Game & Watch),
+     Auto save on exit on, and only a save with a state (canContinue: never the N64 until it has states).
+     Kiosk mode keeps saving. The play host gives it through __continue.checkpoint, without the rewind
+     history (the close still keeps the full one); a window without it (the retired in-page windows) is
+     saved on close only, as before. Nothing is drawn on the row while the game plays. The save waits for
+     an idle moment between frames, and every write of a save goes in order (queuedPut), so a late one never
+     lands over the close's newer save. TEST ONLY: ContinueRow._checkpointEvery(ms) moves the 90 s. */
+  let CHECKPOINT_EVERY_MS = 90000;
+  const CHECKPOINT_AGAIN_MS = 5000;          // a page hidden again saves again only after 5 s more play
+  let _putQ = Promise.resolve();
+  const _putTs = new Map();                  // device id -> the newest save time written this visit
+  function queuedPut(rec, rw) {
+    const p = _putQ.then(() => {
+      if ((rec.ts || 0) < (_putTs.get(rec.id) || 0)) return false;   // a newer save of this game is already in
+      _putTs.set(rec.id, rec.ts || 0);
+      return putGame(rec, rw);
+    });
+    _putQ = p.catch(() => {});
+    return p;
+  }
+  const idleSoon = fn => (typeof requestIdleCallback === 'function' ? requestIdleCallback(fn, { timeout: 3000 }) : setTimeout(fn, 0));
+  function checkpointDue(overlayId, s) {
+    if (!s || !s.on || s.ckWait || s.ms < MIN_PLAY_MS || s.ms - (s.ck || 0) < CHECKPOINT_EVERY_MS) return;
+    s.ckWait = true; s.ck = s.ms;
+    idleSoon(() => { s.ckWait = false; if (_sess[overlayId] === s) checkpoint(overlayId, 'play'); });
+  }
+  function checkpointAll(why) {
+    for (const overlayId of Object.keys(SYSTEMS)) {
+      const s = _sess[overlayId];
+      if (!s || s.ckWait || (s.ck != null && s.ms - s.ck < CHECKPOINT_AGAIN_MS)) continue;
+      checkpoint(overlayId, why);
+    }
+  }
+  function checkpoint(overlayId, why) {
+    const s = _sess[overlayId], sys = SYSTEMS[overlayId];
+    const note = (saved, reason, extra) => { window.__continueLastCheckpoint = Object.assign({ ov: overlayId, why, saved, reason, at: Date.now(), playedMs: s ? Math.round(s.ms) : 0 }, extra || {}); return null; };
+    if (!s || !sys || !sys.frame) return note(false, 'no-window');
+    if (s.ckBusy) return note(false, 'busy');
+    if (!autoSaveOnExit()) return note(false, 'auto-save-off');
+    const deviceId = currentDeviceId(overlayId);
+    if (!deviceId) return note(false, 'no-game');
+    const long = s.ms >= MIN_PLAY_MS;
+    if (!long) {
+      const r = _relaunch;
+      if (s.origin !== 'card') return note(false, 'under-30s');
+      if (!(s.ms > 0)) return note(false, 'no-play');
+      if (!(r && r.ov === overlayId && r.id === deviceId && r.restored)) return note(false, 'restore-pending');
+    }
+    let api = null;
+    try { api = frameApi(frameWin(sys.frame), sys.id); } catch (e) {}
+    if (!api || typeof api.checkpoint !== 'function') return note(false, 'not-offered');
+    try { if (typeof api.started === 'function' && !api.started()) return note(false, 'no-game-started'); } catch (e) {}
+    try { if (api.canSave && !api.canSave()) return note(false, 'cannot-save'); } catch (e) { return note(false, 'cannot-save'); }
+    const t0 = performance.now(), ts = Date.now();
+    let out = null;
+    try { out = api.checkpoint(why !== 'play'); } catch (e) { out = null; }
+    const takeMs = performance.now() - t0;
+    s.ck = s.ms; s.ckBusy = true;
+    return Promise.resolve(out).then(async r => {
+      r = normalise(r);
+      if (!r || r.state == null) return note(false, 'no-state');
+      if (_sess[overlayId] !== s || currentDeviceId(overlayId) !== deviceId) return note(false, 'closed');   // the close keeps its own save
+      const rec = { id: deviceId, sys: sys.id, ts, state: ownBytes(r.state), thumb: typeof r.thumb === 'string' ? r.thumb : null };
+      if (r.device) rec.device = String(r.device);
+      if (r.core) rec.core = String(r.core);
+      if (r.playSeconds != null && isFinite(r.playSeconds)) rec.playSeconds = Math.max(0, Math.floor(+r.playSeconds));
+      if (!long) {
+        const cur = await getGame(deviceId);
+        if (!cur) return note(false, 'first-peek');
+        if (cur.hidden) rec.hidden = true;
+      }
+      const ok = await queuedPut(rec, null);
+      if (ok) s.ckN = (s.ckN || 0) + 1;
+      return note(!!ok, ok ? 'saved' : 'not-written', { id: deviceId, ts, takeMs: Math.round(takeMs * 100) / 100,
+        totalMs: Math.round(performance.now() - t0), stateBytes: rec.state && rec.state.byteLength != null ? rec.state.byteLength : 0 });
+    }).catch(e => { console.warn('[continue] the save while playing was not kept:', e && e.message || e); return note(false, 'failed'); })
+      .finally(() => { s.ckBusy = false; });
+  }
+  /* When the page is hidden, and as it goes (the close's own two moments, after the play clock's sample). */
+  document.addEventListener('visibilitychange', () => { if (document.hidden) checkpointAll('hidden'); });
+  window.addEventListener('pagehide', () => checkpointAll('pagehide'));
 
   /* closePlayModal and closePmPlay stop their machine BEFORE they reach
      closeOverlay(), so the save has to be taken on the way in. */
@@ -1159,8 +1257,26 @@
      "Save states": "the only pointer inside is a text address, which a load
      replaces"; the 7800 has two) -- measured 2026-10-04 as exactly 1 / 2 / 1
      differing words on the 2600 / 7800 / Lynx, against 0 for save-then-save. */
+  /* THE GAME DATA INSIDE A SAVE ENVELOPE (28 Nov 2026). A play-host save is sealed in the common save
+     format (play/host/save-envelope.mjs: 'CWSV', header length at byte 12, a JSON header, then the core's
+     own bytes, then an optional metadata section). The header carries its own created time and a fresh
+     thumbnail, so two envelopes of the same machine never matched and every resume read "not exact".
+     Only the core's bytes are compared; anything that is not an envelope is returned as it is. */
+  function gameData(v) {
+    try {
+      if (!ArrayBuffer.isView(v)) return v;
+      const u = new Uint8Array(v.buffer, v.byteOffset, v.byteLength);
+      if (u.length < 16 || u[0] !== 0x43 || u[1] !== 0x57 || u[2] !== 0x53 || u[3] !== 0x56) return v;
+      const hl = new DataView(u.buffer, u.byteOffset, u.byteLength).getUint32(12, true);
+      const h = JSON.parse(new TextDecoder().decode(u.subarray(16, 16 + hl)));
+      const n = h && h.payload ? h.payload.length : -1;
+      if (!(n >= 0) || 16 + hl + n > u.length) return v;
+      return u.subarray(16 + hl, 16 + hl + n);
+    } catch (e) { return v; }
+  }
   function same(a, b, words = 0) {
     if (a == null || b == null) return false;
+    a = gameData(a); b = gameData(b);
     if (ArrayBuffer.isView(a) || ArrayBuffer.isView(b)) {
       if (!ArrayBuffer.isView(a) || !ArrayBuffer.isView(b) || a.byteLength !== b.byteLength) return false;
       const x = new Uint8Array(a.buffer, a.byteOffset, a.byteLength), y = new Uint8Array(b.buffer, b.byteOffset, b.byteLength);
@@ -1445,6 +1561,8 @@
     let loadT = 0;
     if (!host.querySelector('.vcr-card:not(.vcr-skel)') && lastCount() !== 0) loadT = setTimeout(() => { if (seq === _seq && !host.querySelector('.vcr-card')) renderLoading(host); }, 150);
     let games, video;
+    // A film's clear a page could not send (the page closed before it could) goes first (26 Nov 2026).
+    try { await flushStale(); } catch (e) {}
     try { [games, video] = await Promise.all([listGames(), fetchVideo().catch(() => [])]); }
     finally { clearTimeout(loadT); }
     if (seq !== _seq) return;
@@ -1461,8 +1579,11 @@
     const srcOff = (() => { try { return !!(window.CwSources && (!CwSources.on('cws') || !CwSources.on('pack'))); } catch (e) { return false; } })();
     const inCat = id => { try { return typeof ALL_DEVICES === 'undefined' || ALL_DEVICES.some(d => d.id === id); } catch (e) { return true; } };
     const here = id => { try { if (srcOff && !inCat(id)) return false; return typeof gameTitleAvailable !== 'function' || gameTitleAvailable(id); } catch (e) { return true; } };
-    const entries = video.concat(games.filter(r => !r.hidden && !unsupportedGame(r.id) && here(r.id)).map(r => ({ kind: 'game', key: 'g:' + r.id, ts: r.ts || 0, rec: r })))
-      .filter(e => !_gone.has(e.key));
+    /* A film or show removed a moment ago stays off the row: its clear is waiting for the Undo
+       message to go (here or in another tab), or was just sent (see "remove"). */
+    const stored = pendStored();
+    const entries = video.filter(e => !mediaHeld(e.item, stored))
+      .concat(games.filter(r => !r.hidden && canContinue(r) && !unsupportedGame(r.id) && here(r.id) && !gameHeld(r, stored)).map(r => ({ kind: 'game', key: 'g:' + r.id, ts: r.ts || 0, rec: r })));
     entries.sort((a, b) => b.ts - a.ts);
     lastCount(entries.length);
     render(host, entries);
@@ -1503,38 +1624,208 @@
          or a rating is kept). With nothing played and nothing part-watched the
          series drops out of Next Up and Resume by itself.
          A film, or any item with no series: the same two calls on the item itself.
-     NO UNDO for a film or series card (2026-10-12): the toast only says
-     what was done. A game card keeps its Undo (about 8 s), which puts back the
-     deleted save from memory. */
-  const _gone = new Set();          // keys removed this session, kept off the row while the server catches up
+     UNDO FOR 30 SECONDS, EVERY CARD (26 Nov 2026, asked for by a user: "show a notification with an
+     Undo button that lasts 30 seconds; Undo puts the item back exactly as it was"). This replaces
+     the 12 Oct rule (no Undo for a film or series card) and the game card's 8 s.
+     NOTHING IS CHANGED UNTIL THE MESSAGE GOES (26 Nov 2026, the same for films, shows and games):
+     the card leaves the row at once (every card of that series, for a show), but the removal
+     itself waits here (_pending) and is carried out only when the message has gone. Undo only
+     takes the waiting removal away, so the card comes back in its place with everything it had,
+     because nothing was ever touched.
+       A game: its Continue save (record and rewind history) is deleted only then, and only if it
+         is still the save the card showed (a newer save of that game, made meanwhile, is kept).
+       A film or show: the media server is asked only then. Why wait rather than clear and put
+         back: the media server has no undo for this. Marking a
+         series unplayed rewrites every episode's played flag and play count, and putting that
+         back would mean rewriting each episode's old record, last-played dates included (which
+         order the row), one call per episode. Waiting leaves the server exactly as it was, so
+         Undo is only "do not send it", and the card comes back in its place with its resume point.
+       The message's own countdown is the 30 s; like every message (notify.js) it waits while it
+       is focused, under a resting mouse or in a hidden tab, so the Undo never goes unread. When
+       the message closes (time up, its x, Back, or pushed out by newer messages) the removal
+       is carried out: a game's save is deleted, a film's clear is sent.
+       Leaving the page while a message shows: the removal stands. A game's save is deleted as the
+       page goes (pagehide), and on the next load if that did not finish in time; a
+       film's clear is sent as the page goes (pagehide, a keepalive request, which the browser
+       still sends after the page has gone, when it can). The waiting clears are also kept in
+       localStorage (PENDING_KEY) until a page has seen them through: the next visit sends again
+       any the page that went could not see answered (a keepalive gets no answer; a crash or a
+       phone closing the tab sends nothing), before it draws the row, and they stay off the row
+       until then. Sending again changes nothing that is already cleared; one played again since
+       (on any device) is left as it is, the newer viewing wins.
+       Several removals: each has its own message and its own Undo (notify.js stacks them, four at
+       most; a fifth pushes the oldest out, and that removal stands). Ctrl+Z undoes the newest. */
+  const UNDO_MS = 30000;
+  const PENDING_KEY = 'gnw.continue.pendingClear.v1';
+  const STALE_MS = 5 * 60000;       // another tab's waiting clear, older than this, is sent by this page
+  const TAB = (() => { try { let t = sessionStorage.getItem('gnw.continue.tab'); if (!t) { t = Math.random().toString(36).slice(2, 10); sessionStorage.setItem('gnw.continue.tab', t); } return t; } catch (e) { return 't' + Math.random().toString(36).slice(2, 10); } })();
+  const _pending = new Map();       // tok -> a waiting removal, this page's own: a film's clear, or (kind 'game') a game's save
+  const _cleared = [];              // { id, series, until }: sent, kept off the row while the server catches up
+  const _undos = [];                // the Undo messages showing, oldest first: { n, key, undo, commit, done }
+  let _pendSeq = 0;
+  function pendStored() { try { const v = JSON.parse(localStorage.getItem(PENDING_KEY) || '[]'); return Array.isArray(v) ? v.filter(p => p && p.tok && p.id) : []; } catch (e) { return []; } }
+  function pendWrite(list) {
+    try { if (list.length) localStorage.setItem(PENDING_KEY, JSON.stringify(list)); else localStorage.removeItem(PENDING_KEY); }
+    catch (e) { /* storage blocked: the clear is still sent when the message goes or the page is left */ }
+  }
+  function pendAdd(p) { pendWrite(pendStored().filter(x => x.tok !== p.tok).concat([{ tok: p.tok, kind: p.kind || 'media', tab: p.tab, at: p.at, id: p.id, gts: p.gts, series: p.series, cleared: p.cleared, title: p.title, left: p.left || 0 }])); }
+  function pendDrop(tok) { pendWrite(pendStored().filter(p => p.tok !== tok)); }
+  /* Is this media item off the row: waiting to be cleared (here or in another tab) or just cleared? */
+  function mediaHeld(it, stored) {
+    const hit = p => p.kind !== 'game' && (p.id === it.Id || (!!p.series && it.SeriesId === p.series));
+    const now = Date.now();
+    for (let i = _cleared.length - 1; i >= 0; i--) if (_cleared[i].until < now) _cleared.splice(i, 1);
+    return [..._pending.values()].some(hit) || stored.some(hit) || _cleared.some(hit);
+  }
+  /* Is this game's card waiting to be removed (here or in another tab)? Only the save the card showed. */
+  function gameHeld(r, stored) {
+    const hit = p => p.kind === 'game' && p.id === r.id && p.gts === r.ts;
+    return [..._pending.values()].some(hit) || stored.some(hit);
+  }
+  /* Carry out a game's removal: its Continue save, if it is still the one the card showed. */
+  async function removeGameSave(p) {
+    const r = await getGame(p.id);
+    if (r && r.ts === p.gts) await deleteGame(p.id);
+  }
+  /* Send one clear. leaving: as the page goes, both asks at once with keepalive (nothing after
+     the first await would run then); otherwise in order, as before. */
+  async function sendClear(p, leaving) {
+    const E = window.Emby, A = E && E.subsApi;
+    if (!A || !A.request || !A.userId()) throw new Error('Not connected to your media server.');
+    const uid = A.userId(), opts = leaving ? { keepalive: true, retries: 0 } : {};
+    const del = () => A.request('DELETE', `/Users/${uid}/PlayedItems/${p.series || p.id}`, opts);
+    const post = () => A.request('POST', `/Users/${uid}/Items/${p.id}/UserData`, Object.assign({ body: p.cleared }, opts));
+    if (leaving) {
+      /* EMBY: AS BEACONS. Measured in Chrome (26 Nov 2026): a keepalive ask that needs the browser's
+         permission check first (a DELETE, or a token in a header, to another address) is dropped when it
+         is sent as the page goes; a plain POST is sent. Emby takes both asks as plain POSTs with the
+         token in the address: POST /Users/{uid}/PlayedItems/{id}/Delete (Emby's own POST form of the
+         DELETE, "Marks an item as unplayed") and the UserData fields in the query string, as the
+         player's own leaving report does (see emby.js pagehide). Jellyfin has no such form: its asks go
+         as keepalive, and the copy kept in storage is sent on the next visit if they did not arrive. */
+      if (A.serverType && A.serverType() === 'emby' && navigator.sendBeacon && A.base && A.token && A.token()) {
+        const tq = encodeURIComponent((A.tokenParam && A.tokenParam()) || 'api_key') + '=' + encodeURIComponent(A.token());
+        const fq = Object.entries(p.cleared || {}).filter(([, v]) => v != null && typeof v !== 'object').map(([k, v]) => encodeURIComponent(k) + '=' + encodeURIComponent(v)).join('&');
+        const plain = t => new Blob([t], { type: 'text/plain' });
+        let a = false, b = false;
+        try { a = navigator.sendBeacon(`${A.base()}/Users/${uid}/PlayedItems/${p.series || p.id}/Delete?${tq}`, plain('')); } catch (e) {}
+        try { b = navigator.sendBeacon(`${A.base()}/Users/${uid}/Items/${p.id}/UserData?${fq ? fq + '&' : ''}${tq}`, plain(JSON.stringify(p.cleared || {}))); } catch (e) {}
+        if (a && b) return;
+      }
+      del().catch(() => {}); post().catch(() => {});
+      return;
+    }
+    await del();
+    await post();
+  }
+  /* Played again since the removal (on this or another device)? Then a late clear is not sent. */
+  async function playedSince(p) {
+    const E = window.Emby, A = E && E.subsApi;
+    if (!A || !A.get || !A.userId()) return false;
+    const it = await A.get(`/Users/${A.userId()}/Items/${p.id}`, { Fields: 'UserData' + playedField(A) });
+    const last = ts(it && it.UserData && it.UserData.LastPlayedDate);
+    return last > (p.at || 0) + 1000;
+  }
+  /* The message has gone: carry out this page's waiting removal now. */
+  async function commitClear(tok) {
+    const p = _pending.get(tok);
+    if (!p || p.sending) return;
+    p.sending = true;
+    let ok = false;
+    if (p.kind === 'game') {
+      try { await removeGameSave(p); ok = true; window.__continueCleared = { tok, id: p.id, game: true, at: Date.now() }; }
+      catch (err) { console.warn('[continue] could not delete the save:', err && err.message || err); toast('Couldn’t remove ' + p.title + '.'); }
+      finally { _pending.delete(tok); pendDrop(tok); if (!ok) refresh(); }
+      return;
+    }
+    try {
+      await sendClear(p);
+      ok = true;
+      _cleared.push({ id: p.id, series: p.series, until: Date.now() + 15000 });   // the server has it by then
+      window.__continueCleared = { tok, id: p.id, series: p.series, at: Date.now() };
+    } catch (err) {
+      toast('Couldn’t clear ' + p.title + '. ' + (err && err.message || ''));
+    } finally {
+      _pending.delete(tok);
+      pendDrop(tok);
+      if (!ok) refresh();   // not cleared: the card comes back
+    }
+  }
+  /* Waiting removals a page could not see through: this tab's from before a reload, any page's
+     that was left, or another tab's left long ago. Carried out before the row is drawn; they stay
+     off the row meanwhile. A film's waits until the media server is signed in. */
+  let _flushing = null;
+  function flushStale() {
+    if (_flushing) return _flushing;
+    const E = window.Emby;
+    const media = !!(E && E.session && E.session.active && E.subsApi);
+    const now = Date.now();
+    const stale = pendStored().filter(p => !_pending.has(p.tok) && (p.tab === TAB || p.left || !(p.at > now - STALE_MS)) && (p.kind === 'game' || media));
+    if (!stale.length) return Promise.resolve();
+    _flushing = (async () => {
+      for (const p of stale) {
+        if (p.kind === 'game') {
+          try { await removeGameSave(p); window.__continueCleared = { tok: p.tok, id: p.id, game: true, at: Date.now(), late: true }; pendDrop(p.tok); }
+          catch (err) { console.warn('[continue] could not delete a waiting save:', err && err.message || err); }
+          continue;
+        }
+        try { if (await playedSince(p)) { pendDrop(p.tok); continue; } } catch (e) { /* not known: sent, as asked */ }
+        try { await sendClear(p); _cleared.push({ id: p.id, series: p.series, until: Date.now() + 15000 }); window.__continueCleared = { tok: p.tok, id: p.id, series: p.series, at: Date.now(), late: true }; }
+        catch (err) { console.warn('[continue] could not send a waiting clear:', err && err.message || err); }
+        pendDrop(p.tok);
+      }
+    })().finally(() => { _flushing = null; });
+    return _flushing;
+  }
+  window.addEventListener('pagehide', () => {
+    for (const [tok, p] of _pending) {
+      if (p.sending) continue;
+      p.sending = true;
+      p.left = Date.now();
+      pendAdd(p);   // kept until a page sees it through: the next visit checks and carries it out again
+      if (p.kind === 'game') {
+        // The delete may not finish before the page goes; if it does, nothing is left for the next load.
+        removeGameSave(p).then(() => pendDrop(tok), () => {});
+        continue;
+      }
+      try { sendClear(p, true).catch(() => {}); } catch (e) {}
+    }
+    _pending.clear();
+    // The messages go too (a page kept for Back shows none).
+    _undos.slice().forEach(u => { u.done = true; try { if (u.n) u.n.close('closed', true); } catch (e) {} });
+    _undos.length = 0;
+    fallbackHide();
+  });
+
   async function removeEntry(e) {
     if (!e) return null;
     const title = cardTitle(e);
     if (e.kind === 'game') {
-      let gone;
-      try { gone = await deleteGame(e.rec.id); }
-      catch (err) { console.warn('[continue] could not delete the save:', err && err.message || err); toast('Couldn’t remove ' + title + '.'); return null; }
-      return { msg: 'Removed ' + title + ' and deleted its Continue save.', undo: () => undeleteGame(gone) };
+      const tok = 'g' + Date.now().toString(36) + (++_pendSeq);
+      const p = { tok, kind: 'game', tab: TAB, at: Date.now(), id: e.rec.id, gts: e.rec.ts, title };
+      _pending.set(tok, p);
+      pendAdd(p);
+      return {
+        msg: 'Removed ' + title + ' from Continue.',
+        undo: () => { const q = _pending.get(tok); if (!q || q.sending) return false; _pending.delete(tok); pendDrop(tok); return true; },
+        commit: () => commitClear(tok),
+      };
     }
     const E = window.Emby, A = E && E.subsApi;
-    if (!E || !E.setPlayed || !A) { toast('Couldn’t clear ' + title + ': not connected to your media server.'); return null; }
-    const it = e.item, uid = A.userId(), ud = Object.assign({}, it.UserData || {});
+    if (!E || !A || !A.request) { toast('Couldn’t clear ' + title + ': not connected to your media server.'); return null; }
+    const it = e.item, ud = Object.assign({}, it.UserData || {});
     const series = it.Type === 'Episode' && it.SeriesId ? it.SeriesId : null;
     const cleared = Object.assign({}, ud, { Played: false, PlayCount: 0, PlaybackPositionTicks: 0 });
     delete cleared.LastPlayedDate;
-    // Every card of this series (or this item) leaves the row now, while the server catches up.
-    const keys = [..._entries.values()].filter(x => x.kind !== 'game' && (series ? x.item.SeriesId === series : x.item.Id === it.Id)).map(x => x.key);
-    keys.forEach(k => _gone.add(k));
-    try {
-      await E.setPlayed(series || it.Id, false);
-      await A.post(`/Users/${uid}/Items/${it.Id}/UserData`, undefined, cleared);   // undefined, not null: emby.js qs() only defaults undefined
-    } catch (err) {
-      keys.forEach(k => _gone.delete(k));
-      toast('Couldn’t clear ' + title + '. ' + (err && err.message || ''));
-      return null;
-    }
-    setTimeout(() => keys.forEach(k => _gone.delete(k)), 15000);   // the server has it by then
-    return { msg: 'Removed ' + title + ' and cleared its watch progress.' };
+    const tok = 'c' + Date.now().toString(36) + (++_pendSeq);
+    const p = { tok, tab: TAB, at: Date.now(), id: it.Id, series, cleared, title };
+    _pending.set(tok, p);
+    pendAdd(p);
+    return {
+      msg: 'Removed ' + title + ' from Continue.',
+      undo: () => { const q = _pending.get(tok); if (!q || q.sending) return false; _pending.delete(tok); pendDrop(tok); return true; },
+      commit: () => commitClear(tok),
+    };
   }
   async function removeKey(key, host) {
     const e = _entries.get(key);
@@ -1545,6 +1836,8 @@
     const keys = [..._entries.keys()], i = keys.indexOf(key);
     const nextKey = keys[i + 1] || keys[i - 1] || null;
     const onRemove = !!(document.activeElement && document.activeElement.hasAttribute && document.activeElement.hasAttribute('data-cr-remove'));
+    const hostNow = host || document.getElementById('video-continue');
+    const fromRow = (() => { try { const a = document.activeElement; return !!(hostNow && a && hostNow.contains(a) && a.matches(':focus-visible')); } catch (_) { return false; } })();   // the keyboard or a remote, not a click
     try {
       const done = await removeEntry(e);
       if (!done) return;
@@ -1554,35 +1847,105 @@
       const b = sel && host && host.querySelector(sel);
       if (b) b.focus({ preventScroll: true });
       window.__continueRemoved = { key, kind: e.kind, at: Date.now() };
-      toast(done.msg, done.undo && (async () => {
-        try { await done.undo(); } catch (err) { toast('Couldn’t undo that. ' + (err && err.message || '')); return; }
+      undoNotice(done.msg, key, async () => {
+        let ok;
+        try { ok = await done.undo(); } catch (err) { toast('Couldn’t undo that. ' + (err && err.message || '')); return; }
+        if (ok === false) { toast('Couldn’t undo that: it had already changed.'); return; }
         await refresh();
         const h = document.getElementById('video-continue');
         const back = h && h.querySelector(`[data-cr-open="${CSS.escape(key)}"]`);
-        if (back && (!document.activeElement || document.activeElement === document.body || h.contains(document.activeElement) || document.activeElement.id === 'vcr-toast-undo')) back.focus({ preventScroll: true });
+        const a = document.activeElement;
+        if (back && (!a || a === document.body || h.contains(a) || (a.closest && a.closest('#cw-notify-host, #vcr-toast')))) back.focus({ preventScroll: true });
         window.__continueUndone = { key, at: Date.now() };
-      }));
+      }, done.commit);
+      // The last card removed from the keyboard or a remote: nothing is left to hold the focus, so it goes to Undo.
+      if (!b && fromRow) { const ub = newestUndoBtn(); if (ub) ub.focus({ preventScroll: true }); }
     } finally { _busy.delete(key); }
   }
   const _busy = new Set();
 
-  /* The toast: a line and an Undo button, never a sound. Ctrl+Z also undoes
-     while it shows. It never takes focus by itself. */
-  let _toastT = null, _undo = null, _cwn = null;
-  function toast(msg, undo) {
-    /* 28 Oct: in the new message box (cwNotify), same words, same time, Undo as its
-       button; Ctrl+Z still undoes while it shows. The old line below is the fallback. */
+  /* The plain messages (could not remove, could not clear): a line, never a sound. */
+  let _toastT = null;
+  function toast(msg) {
+    if (typeof window.cwNotify === 'function') {
+      try { if (window.cwNotify(String(msg), { kind: 'info', duration: 5000, id: 'vcr-toast' })) return; } catch (_) {}
+    }
+    fallbackShow(String(msg), null);
+    clearTimeout(_toastT);
+    _toastT = setTimeout(fallbackHide, 5000);
+  }
+
+  /* THE UNDO MESSAGE (26 Nov 2026): one per removal, in the site's message box (notify.js,
+     cwNotify), "Removed <title> from Continue." with Undo as its button, for 30 s. It never takes
+     focus by itself and never makes a sound. Reaching Undo without a mouse: Ctrl+Z undoes the
+     newest; Tab reaches it as any button; with the arrow keys or a remote, Up from a card's Remove
+     (the top of the row) goes to the newest message's Undo while one shows. In the messages, Left
+     and Right move between Undo and the x, Up and Down between the messages, Down from the newest
+     goes back to the row, and Enter or OK presses the button. */
+  function undoNotice(msg, key, undo, commit) {
+    const u = { n: null, key, undo, commit, done: false };
+    u.settle = undone => {
+      if (u.done) return;
+      u.done = true;
+      const i = _undos.indexOf(u); if (i >= 0) _undos.splice(i, 1);
+      if (undone) u.undo(); else if (u.commit) u.commit();
+    };
     if (typeof window.cwNotify === 'function') {
       try {
-        clearTimeout(_toastT); hideOld();
-        const mine = window.cwNotify(String(msg), {
-          kind: 'info', duration: undo ? 8000 : 5000, id: 'vcr-toast',
-          actions: undo ? [{ label: 'Undo', run: () => { runUndo(); } }] : [],
-          onClose: () => { if (_cwn === mine) { _cwn = null; _undo = null; } },
+        const n = window.cwNotify(String(msg), {
+          kind: 'info', duration: UNDO_MS, id: 'vcr-undo-' + key,
+          actions: [{ label: 'Undo', run: () => { u.settle(true); } }],
+          onClose: () => { u.settle(false); },   // after Undo this does nothing (settled already)
         });
-        if (mine) { _cwn = mine; _undo = undo || null; return; }
+        if (n) {
+          u.n = n;
+          n.el.classList.add('vcr-undo-msg');
+          n.el.addEventListener('keydown', ev => undoMsgKey(ev, n.el));
+          _undos.push(u);
+          return;
+        }
       } catch (_) {}
     }
+    // No message box: the old line at the foot of the page, one at a time (a new one ends the last).
+    _undos.slice().forEach(o => o.settle(false));
+    _undos.push(u);
+    fallbackShow(String(msg), () => u.settle(true));
+    clearTimeout(_toastT);
+    _toastT = setTimeout(() => { fallbackHide(); u.settle(false); }, UNDO_MS);
+  }
+  function undoMsgKey(ev, el) {
+    if (ev.altKey || ev.ctrlKey || ev.metaKey || ev.shiftKey) return;
+    const btns = [...el.querySelectorAll('.cwn-act, .cwn-close')];
+    const i = btns.indexOf(ev.target);
+    if (i < 0) return;
+    const msgs = _undos.filter(u => u.n && !u.n.closed).map(u => u.n.el);
+    const at = msgs.indexOf(el);
+    let to = null;
+    if (ev.key === 'ArrowLeft') to = btns[i - 1] || null;
+    else if (ev.key === 'ArrowRight') to = btns[i + 1] || null;
+    else if (ev.key === 'ArrowUp') { const m = msgs[at - 1]; to = m ? m.querySelector('.cwn-act') : null; }
+    else if (ev.key === 'ArrowDown') {
+      const m = msgs[at + 1];
+      to = m ? m.querySelector('.cwn-act') : (document.querySelector('#video-continue [data-cr-open][tabindex="0"]') || document.querySelector('#video-continue [data-cr-open]'));
+    } else return;
+    ev.preventDefault();
+    ev.stopPropagation();
+    if (to) to.focus({ preventScroll: true });
+  }
+  /* The newest message's Undo, for Up from the row. */
+  function newestUndoBtn() {
+    for (let i = _undos.length - 1; i >= 0; i--) { const n = _undos[i].n; if (n && !n.closed) { const b = n.el.querySelector('.cwn-act'); if (b) return b; } }
+    const t = document.getElementById('vcr-toast');
+    return t && t.classList.contains('show') && t._onUndo ? t.querySelector('button') : null;
+  }
+  function runUndo() {
+    const u = _undos[_undos.length - 1];
+    if (!u) return;
+    u.settle(true);
+    if (u.n) { try { u.n.close('action'); } catch (_) {} }
+    else { clearTimeout(_toastT); fallbackHide(); }
+  }
+  function fallbackShow(msg, onUndo) {
     let t = document.getElementById('vcr-toast');
     if (!t) {
       t = document.createElement('div');
@@ -1590,40 +1953,24 @@
       t.setAttribute('role', 'status');
       t.setAttribute('aria-live', 'polite');
       t.innerHTML = '<span class="vcr-toast-msg"></span><button type="button" id="vcr-toast-undo" class="vcr-toast-undo">Undo</button>';
-      t.querySelector('button').addEventListener('click', () => runUndo());
+      t.querySelector('button').addEventListener('click', () => { const f = t._onUndo; clearTimeout(_toastT); fallbackHide(); if (f) f(); });
       document.body.appendChild(t);
     }
     t.querySelector('.vcr-toast-msg').textContent = msg;
-    _undo = undo || null;
-    t.querySelector('button').hidden = !undo;
+    t._onUndo = onUndo || null;
+    t.querySelector('button').hidden = !onUndo;
     t.classList.add('show');
-    clearTimeout(_toastT);
-    _toastT = setTimeout(hideToast, undo ? 8000 : 5000);
   }
-  function hideToast() {
-    if (_cwn) {   // the new message box: focus inside goes back to the row, as with the old line
-      const c = _cwn; _cwn = null;
-      if (c.el.contains(document.activeElement)) { const h = document.querySelector('#video-continue [data-cr-open]'); if (h) h.focus({ preventScroll: true }); }
-      try { c.close('closed'); } catch (_) {}
-    }
-    hideOld();
-    _undo = null;
-  }
-  function hideOld() {
+  function fallbackHide() {
     const t = document.getElementById('vcr-toast');
     if (t) {
       if (t.contains(document.activeElement)) { const h = document.querySelector('#video-continue [data-cr-open]'); if (h) h.focus({ preventScroll: true }); }
       t.classList.remove('show');
+      t._onUndo = null;
     }
   }
-  function runUndo() {
-    const u = _undo;
-    clearTimeout(_toastT);
-    hideToast();
-    if (u) u();
-  }
   document.addEventListener('keydown', ev => {
-    if (_undo && (ev.ctrlKey || ev.metaKey) && !ev.altKey && (ev.key === 'z' || ev.key === 'Z')
+    if (_undos.length && (ev.ctrlKey || ev.metaKey) && !ev.altKey && (ev.key === 'z' || ev.key === 'Z')
         && !(ev.target && ev.target.closest && ev.target.closest('input, textarea, [contenteditable="true"]'))) {
       ev.preventDefault();
       runUndo();
@@ -1688,7 +2035,8 @@
         : document.querySelector('#video-grid [tabindex="0"], #video-grid button, #video-grid a[href]');
     } else if (ev.key === 'ArrowUp') {
       // A remote has no Delete key: up from a card reaches its Remove, up again leaves the row.
-      to = rmCur ? null : cur.parentElement.querySelector('[data-cr-remove]');
+      // While an Undo message shows (26 Nov 2026), up from a Remove goes to its Undo first.
+      to = rmCur ? newestUndoBtn() : cur.parentElement.querySelector('[data-cr-remove]');
       if (!to && window.GnwNav && window.GnwNav.leave(rmCur || cur, 'up')) { ev.preventDefault(); return; }
       if (!to) to = leaveUp();
     } else return;
@@ -1851,6 +2199,7 @@
   window.ContinueRow = {
     mount, refresh, enabled, setEnabled,
     onPlayClose, frameHold,
+    _checkpointEvery(ms) { if (ms > 0) CHECKPOINT_EVERY_MS = ms; return CHECKPOINT_EVERY_MS; },   // TEST ONLY (28 Nov 2026)
     /* Settings, Auto save on exit (9 Nov 2026): read and set. */
     autoSaveOnExit, setAutoSaveOnExit,
     /* Is this play window being genuinely played right now (open, visible, not
@@ -1858,15 +2207,16 @@
        total counts only while this is true. */
     playingNow,
     /* For tests and a console: read-only views and the two actions a card has. */
-    list: listGames, openGame,
+    list: () => listGames().then(all => all.filter(canContinue)), openGame,   // only cards that can be continued (canContinue, 28 Nov 2026)
     /* index.html's Pokemon mini launcher: put a Continue card's state in before the first frame. */
     pmResume,
     /* Is a Continue card relaunching this title right now (its save not yet back)? The Pokemon
        mini in the host asks, so its frame holds the machine until the save is in. */
     pendingRelaunch: id => !!(_relaunch && _relaunch.id === id && !_relaunch.restored),
     /* Remove a card by its key ('g:<device id>', 'v:<item id>', 'n:<item id>'): a game's
-       Continue save is deleted (record and rewind history); a video card is marked. */
-    remove: key => removeKey(key), undo: () => runUndo(),
+       Continue save is deleted (record and rewind history); a video card's clear waits for its
+       Undo message to go (30 s). undo: the newest removal back. */
+    remove: key => removeKey(key), undo: () => runUndo(), UNDO_MS,
     /* The 30-second rule, for tests: the threshold, this session's played time
        per window, and a swappable clock (fn returning ms; null restores
        performance.now) plus a sample step, so a test advances play time

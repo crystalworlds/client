@@ -198,6 +198,16 @@ export function makeCard(core, gpu, { scale = 2 } = {}) {
   };
 
   let lastTarget = null, target = null, pictures = 0, draws = 0, flushes = 0, texturesMade = 0, msDrawing = 0, pending = 0;
+  // A shared memory cannot be handed to the queue as it is: what is written from it goes through one room of this
+  // worker's own, reused (made larger when a write needs more). The words' view is made again only when the memory grew.
+  let staging = new Uint8Array(65536), wordsView = null;
+  const settledPending = () => { pending--; };
+  const writeFrom = (gpuBuffer, at, size, shared) => {
+    if (!shared) { device.queue.writeBuffer(gpuBuffer, 0, new Uint8Array(x.memory.buffer, at, size)); return; }
+    if (staging.length < size) staging = new Uint8Array(Math.max(size, staging.length * 2));
+    staging.set(new Uint8Array(x.memory.buffer, at, size));
+    device.queue.writeBuffer(gpuBuffer, 0, staging, 0, size);
+  };
   x.n64_modeb_card(1);
 
   function flush() {
@@ -206,13 +216,14 @@ export function makeCard(core, gpu, { scale = 2 } = {}) {
     if (!n) return 0;
     const t0 = performance.now();
     const buffer = x.memory.buffer, shared = typeof SharedArrayBuffer !== "undefined" && buffer instanceof SharedArrayBuffer;
-    const bytesAt = (at, size) => (shared ? new Uint8Array(buffer, at, size).slice() : new Uint8Array(buffer, at, size));
-    const words = new Uint32Array(buffer, x.n64_modeb_card_take(0), n);
+    const wordsAt = x.n64_modeb_card_take(0);
+    if (!wordsView || wordsView.buffer !== buffer || wordsView.byteOffset !== wordsAt || wordsView.length < n) wordsView = new Uint32Array(buffer, wordsAt, Math.max(n, Math.min(4096, (buffer.byteLength - wordsAt) >>> 2)));
+    const words = wordsView;
     const nv = x.n64_modeb_card_take(3), ns = x.n64_modeb_card_take(5), texels = x.n64_modeb_card_take(6);
-    if (nv) device.queue.writeBuffer(vertexBuffer, 0, bytesAt(x.n64_modeb_card_take(2), nv * VERTEX_BYTES));
-    if (ns) device.queue.writeBuffer(stateBuffer, 0, bytesAt(x.n64_modeb_card_take(4), ns * STATE_BYTES));
+    if (nv) writeFrom(vertexBuffer, x.n64_modeb_card_take(2), nv * VERTEX_BYTES, shared);
+    if (ns) writeFrom(stateBuffer, x.n64_modeb_card_take(4), ns * STATE_BYTES, shared);
     const encoder = device.createCommandEncoder();
-    let pass = null, lastPipe = -1, lastGroup = null, lastScissor = "";
+    let pass = null, lastPipe = -1, lastGroup = null, s0 = -1, s1 = -1, s2 = -1, s3 = -1;
     const end = () => { if (pass) { pass.end(); pass = null; } };
     const begin = () => {
       if (!target) target = lastTarget && !lastTarget[2] ? targetOf(lastTarget[0], lastTarget[1]) : targetOf(0xFFFFFFFF, 320);
@@ -221,7 +232,7 @@ export function makeCard(core, gpu, { scale = 2 } = {}) {
         depthStencilAttachment: { view: d.view, depthLoadOp: d.fresh ? "clear" : "load", depthClearValue: 1, depthStoreOp: "store" } });
       target.fresh = false; d.fresh = false; target.drawn = ++flushes;
       pass.setVertexBuffer(0, vertexBuffer); pass.setBindGroup(0, stateGroup);
-      lastPipe = -1; lastGroup = null; lastScissor = "";
+      lastPipe = -1; lastGroup = null; s0 = -1;
     };
     for (let i = 0; i < n;) {
       const what = words[i] & 255, len = words[i] >>> 8, w = i + 1;
@@ -230,7 +241,9 @@ export function makeCard(core, gpu, { scale = 2 } = {}) {
       else if (what === ORDER.TEXTURE) {
         const tw = words[w + 1], th = words[w + 2];
         const texture = device.createTexture({ size: [tw, th], format: FORMAT, usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST });
-        device.queue.writeTexture({ texture }, bytesAt(texels + words[w + 3], tw * th * 4), { bytesPerRow: tw * 4 }, [tw, th]);
+        const at = texels + words[w + 3], size = tw * th * 4;
+        if (shared) { if (staging.length < size) staging = new Uint8Array(Math.max(size, staging.length * 2)); staging.set(new Uint8Array(buffer, at, size)); device.queue.writeTexture({ texture }, staging, { bytesPerRow: tw * 4 }, [tw, th]); }
+        else device.queue.writeTexture({ texture }, new Uint8Array(buffer, at, size), { bytesPerRow: tw * 4 }, [tw, th]);
         textures.set(words[w], texture.createView()); old.push(texture); texturesMade++;
       } else if (what === ORDER.FORGET) {
         const gone = old; old = [];
@@ -245,8 +258,7 @@ export function makeCard(core, gpu, { scale = 2 } = {}) {
         if (pipe !== lastPipe) { pass.setPipeline(pipelineOf(pipe)); lastPipe = pipe; }
         const g = groupOf(words[w + 3], words[w + 4], words[w + 5]);
         if (g !== lastGroup) { pass.setBindGroup(1, g); lastGroup = g; }
-        const sc = sx0 + "," + sy0 + "," + sx1 + "," + sy1;
-        if (sc !== lastScissor) { pass.setScissorRect(sx0 * scale, sy0 * scale, (sx1 - sx0) * scale, (sy1 - sy0) * scale); lastScissor = sc; }
+        if (sx0 !== s0 || sy0 !== s1 || sx1 !== s2 || sy1 !== s3) { pass.setScissorRect(sx0 * scale, sy0 * scale, (sx1 - sx0) * scale, (sy1 - sy0) * scale); s0 = sx0; s1 = sy0; s2 = sx1; s3 = sy1; }
         pass.draw(words[w + 1], 1, words[w], 0);
         draws++;
       } else if (what === ORDER.PICTURE) pictures++;
@@ -255,7 +267,7 @@ export function makeCard(core, gpu, { scale = 2 } = {}) {
     end();
     device.queue.submit([encoder.finish()]);
     if (wanted.size) { for (const a of wanted) bring(a); wanted.clear(); }
-    pending++; device.queue.onSubmittedWorkDone().then(() => { pending--; }, () => { pending--; });
+    pending++; device.queue.onSubmittedWorkDone().then(settledPending, settledPending);
     x.n64_modeb_card_taken();
     msDrawing += performance.now() - t0;
     return n;
@@ -289,14 +301,22 @@ export function makeCard(core, gpu, { scale = 2 } = {}) {
     const dx0 = (h0 - win.x0) / win.width, dx1 = (h1 - win.x0) / win.width, dy0 = (v0 - win.top) / win.rows, dy1 = (v1 - win.top) / win.rows;
     return { t, dst: [dx0 * 2 - 1, 1 - dy0 * 2, dx1 * 2 - 1, 1 - dy1 * 2], src: [sx0 / t.width, sy0 / t.height, sx1 / t.width, sy1 / t.height] };
   }
+  const showValues = new Float32Array(8), showGroups = new WeakMap();
+  const showGroupOf = (t) => {
+    let g = showGroups.get(t.view);
+    if (!g) { g = device.createBindGroup({ layout: showLayout, entries: [{ binding: 0, resource: { buffer: showUniform } }, { binding: 1, resource: t.view }, { binding: 2, resource: showSampler }] }); showGroups.set(t.view, g); }
+    return g;
+  };
+  const WHOLE_DST = [-1, 1, 1, -1], WHOLE_SRC = [0, 0, 1, 1];
   function showInto(view, format, win, whole = null) {
-    const lay = whole ? { t: whole, dst: [-1, 1, 1, -1], src: [0, 0, 1, 1] } : layoutNow(win);
+    const lay = whole ? { t: whole, dst: WHOLE_DST, src: WHOLE_SRC } : layoutNow(win);
     const encoder = device.createCommandEncoder();
     const pass = encoder.beginRenderPass({ colorAttachments: [{ view, loadOp: "clear", storeOp: "store", clearValue: { r: 0, g: 0, b: 0, a: 1 } }] });
     if (lay) {
-      device.queue.writeBuffer(showUniform, 0, new Float32Array([...lay.dst, ...lay.src]));
+      for (let i = 0; i < 4; i++) { showValues[i] = lay.dst[i]; showValues[4 + i] = lay.src[i]; }
+      device.queue.writeBuffer(showUniform, 0, showValues);
       pass.setPipeline(showPipe(format));
-      pass.setBindGroup(0, device.createBindGroup({ layout: showLayout, entries: [{ binding: 0, resource: { buffer: showUniform } }, { binding: 1, resource: lay.t.view }, { binding: 2, resource: showSampler }] }));
+      pass.setBindGroup(0, showGroupOf(lay.t));
       pass.draw(4);
     }
     pass.end();
@@ -357,6 +377,8 @@ export function makeCard(core, gpu, { scale = 2 } = {}) {
 
   return {
     device, adapter: adapterInfo, get scale() { return scale; },
+    // How many passes the card has drawn so far (a pass: the draws of one flush into one picture).
+    get passes() { return flushes; },
     flush,
     configure(canvas) { const context = canvas.getContext("webgpu"); context.configure({ device, format: canvasFormat, alphaMode: "opaque" }); return context; },
     show(context) { return lost ? false : showInto(context.getCurrentTexture().createView(), canvasFormat, window_()); },

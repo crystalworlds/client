@@ -91,8 +91,11 @@
  *   - Released on pointerup / cancel / lost capture, window blur, a hidden tab, pagehide, any
  *     mode change, Display switched off, and release().
  *   - Pressed feedback always (the face sinks and its arc of light dims, 8 Nov 2026). A controller's presses light the same buttons always (7 Nov 2026,
- *     setLitSource); with "Show inputs" the keyboard's do too (read from the key events the page
- *     receives, so it is the truth).
+ *     setLitSource); with "Show inputs" the keyboard's do too (28 Nov 2026: from the host's lit source, so a remapped key lights its own button).
+ *     A d-pad's base ring glows while any direction is held, so a thumb over the arm never hides it; the stick lights
+ *     and leans for its keys (its fallback's directions); a quick tap stays lit for LIT_MIN ms so it is always seen.
+ *   - Haptic feedback (27 Nov 2026): a finger's press-down pulses once, and so does its slide onto a new
+ *     button or a new d-pad direction; never a release, a mouse, a key or a pad (CwHaptic, below).
  *   - SOUND: none. This file makes no sound and starts none (the sound rule); a press is a
  *     user gesture inside the play window, so the game's own audio unlocks as for a key.
  *
@@ -125,12 +128,13 @@
   'use strict';
   if (window.CwOverlay) return;
 
-  const BUILD = '2.3.0';
+  const BUILD = '2.3.1';
   /* A definition changed since the release carries its own tag, so a browser fetches it again (20 Nov 2026: the Game Gear's buttons on its picture). */
-  const DEF_REV = { gg: '20261125', alynx: '20261125', gb: '20261125', n64: '20261126c', a5200: '20261122', snes: '20261126' };   // a5200: the stick (22 Nov 2026); gg, alynx, gb: the art buttons on the new pictures (25 Nov 2026); n64: laid out as the controller, laid over the picture (26 Nov 2026); snes: the two "+" buttons taken out (26 Nov 2026)
+  const DEF_REV = { gg: '20261125', alynx: '20261125', gb: '20261125', n64: '20261126c', a5200: '20261122', snes: '20261126', sms: '20261128' };   // a5200: the stick (22 Nov 2026); gg, alynx, gb: the art buttons on the new pictures (25 Nov 2026); n64: laid out as the controller, laid over the picture (26 Nov 2026); snes: the two "+" buttons taken out (26 Nov 2026)
   const STORE = 'cw.overlay.v1';
   const DEFAULTS = { display: 'auto', showInputs: false, opacity: 0.7, scale: 1, spacing: 0, rotate: true };
   const DIRS = { up: 'ArrowUp', down: 'ArrowDown', left: 'ArrowLeft', right: 'ArrowRight' };
+  const LIT_MIN = 120;   // ms a press stays lit at least: a quick tap on a busy phone would otherwise never be drawn (28 Nov 2026)
   const HERE = (function () { try { return new URL('.', document.currentScript.src).href; } catch (_) { return ''; } })();
 
   /* ------------------------------------------------------------ settings */
@@ -172,6 +176,38 @@
     return touchScreen() && !padConnected();
   }
 
+  /* Haptic feedback (27 Nov 2026: "he often misses on-screen button presses on his phone without noticing").
+     One short pulse when a finger (or a pen) presses an on-screen button: the floating controls, the buttons
+     printed on a handheld's picture, the on-screen keyboard and the floor mat (host.mjs, peripherals.mjs).
+     Press-down only: never on a release, never for a mouse, a keyboard or a controller. The caller pulses
+     once per new press, so a d-pad thumb pulses once per new direction, not while it is held.
+     Settings, Configurations "Haptic feedback" (settings-config.js), on by default, per browser in
+     localStorage 'gnw.haptic' ('0' = off; nothing stored = on). The play window is the same site, so it
+     reads the same key, and a change in Settings reaches an open play window through the storage event.
+     Kiosk mode hides Settings, not this: it keeps working as set.
+     Where it works: navigator.vibrate on a touch screen (Chrome, Edge and Samsung Internet on Android).
+     The phone's own vibration switch is obeyed by the browser; nothing here works round it. Safari on
+     iPhone and iPad has no vibrate; the hidden switch-control trick is not used (undocumented, needs a
+     tap rather than a press-down, and reported closed in later iOS), so there the option is not shown. */
+  const HAP_KEY = 'gnw.haptic', HAP_MS = 12;
+  let hapticOn = readHaptic();
+  function readHaptic() { try { return localStorage.getItem(HAP_KEY) !== '0'; } catch (_) { return true; } }
+  addEventListener('storage', e => { if (e.key === HAP_KEY || e.key === null) hapticOn = readHaptic(); });
+  const CwHaptic = {
+    /** This device can give it: a touch screen whose browser has navigator.vibrate. */
+    available() { try { return typeof navigator.vibrate === 'function' && touchScreen(); } catch (_) { return false; } },
+    on() { return hapticOn; },
+    set(on) { hapticOn = !!on; try { if (on) localStorage.removeItem(HAP_KEY); else localStorage.setItem(HAP_KEY, '0'); } catch (_) {} },
+    /** A finger or pen press (a pointer event), else nothing: a mouse, key or controller never pulses. */
+    touchy(e) { return !!e && (e.pointerType === 'touch' || e.pointerType === 'pen' || (typeof TouchEvent === 'function' && e instanceof TouchEvent)); },
+    /** One short pulse for this press-down, if it is a finger's and the option is on. */
+    press(e) {
+      if (!hapticOn || !CwHaptic.touchy(e)) return false;
+      try { return typeof navigator.vibrate === 'function' ? !!navigator.vibrate(HAP_MS) : false; } catch (_) { return false; }
+    },
+  };
+  window.CwHaptic = CwHaptic;
+
   /* ------------------------------------------------------------ styles */
   const CSS = `
   .cwov { position:absolute; inset:0; z-index:70; pointer-events:none; touch-action:none;
@@ -194,8 +230,13 @@
   .cwov-art .cwov-c { background:transparent; }
   .cwov-art .cwov-c.lit:not([data-shape="dpad"]), .cwov-art .cwov-arm.lit {
     background:radial-gradient(circle at 50% 50%, rgba(255,255,255,.42) 0%, rgba(255,255,255,.22) 55%, rgba(255,255,255,0) 100%);
-    box-shadow:0 0 12px 3px rgba(255,255,255,.35) inset; }
+    box-shadow:0 0 12px 3px rgba(255,255,255,.35) inset, 0 0 0 2px rgba(10,12,16,.42), 0 0 9px 2px rgba(255,255,255,.45); }
+  /* 28 Nov 2026: the white glow alone hardly shows on a light body (the Pokemon mini's lime, the Game Boy's grey Select and
+     Start), so a thin dark ring and a white halo go round the lit button: one shows on light art, the other on dark. */
   .cwov-art .cwov-arm { border-radius:22%; }
+  /* A d-pad on the picture: a soft glow and the same ring round the whole pad while a direction is held, as the thumb covers its arm. */
+  .cwov-art .cwov-c[data-shape="dpad"].lit { border-radius:50%; box-shadow:0 0 0 2px rgba(10,12,16,.32);
+    background:radial-gradient(closest-side, rgba(255,255,255,.2) 0%, rgba(255,255,255,.12) 62%, rgba(255,255,255,0) 100%); }
   /* A console key the Control Bar leaves to this layer, reached with a remote or a pad (21 Nov 2026). */
   .cwov-c[data-cb-ck]:focus { outline:none; }
   .cwov-c[data-cb-ck]:focus-visible { outline:3px solid var(--cw-focus, #ffd640); outline-offset:3px; opacity:1; }
@@ -238,6 +279,10 @@
     border:1px solid rgba(255,255,255,.2); border-top-color:rgba(255,255,255,.46);
     background:radial-gradient(circle at 50% 50%, rgba(20,24,30,.12) 0 58%, rgba(20,24,30,.26) 72%);
     box-shadow:inset 0 0 0 4px rgba(6,8,12,.16), inset 0 0 0 5px rgba(255,255,255,.2), 0 3px 10px -5px rgba(0,0,0,.6); }
+  /* LIT (28 Nov 2026: "on-screen buttons must light up while pressed"): the thumb covers the arm it holds, so
+     the ring round the d-pad lights too, in the console's press colour. */
+  .cwov-float .cwov-c[data-shape="dpad"].lit::before { opacity:1; transform:none; border-color:var(--cwov-press);
+    box-shadow:inset 0 0 0 4px rgba(6,8,12,.16), inset 0 0 0 5px var(--cwov-press), 0 0 14px 1px var(--cwov-press); }
   .cwov-float .cwov-cross { position:absolute; inset:0; pointer-events:none;
     background:linear-gradient(to bottom, rgba(255,255,255,.12), rgba(255,255,255,0) 40%), rgba(150,162,180,.24);
     backdrop-filter:blur(3px); -webkit-backdrop-filter:blur(3px); filter:drop-shadow(0 6px 16px rgba(0,0,0,.65));
@@ -261,7 +306,7 @@
   .cwov-thumb { position:absolute; left:50%; top:50%; width:46%; height:46%; transform:translate(-50%,-50%); border-radius:50%; pointer-events:none;
     background:radial-gradient(circle at 50% 32%, rgba(255,255,255,.34), rgba(150,162,180,.3) 60%, rgba(60,66,78,.4));
     border:1px solid rgba(255,255,255,.5); box-shadow:0 4px 12px -4px rgba(0,0,0,.75), inset 0 -3px 6px rgba(0,0,0,.3); }
-  .cwov-float .cwov-c[data-shape="stick"].held .cwov-thumb { background:var(--cwov-press); border-color:rgba(255,255,255,.7); }
+  .cwov-float .cwov-c[data-shape="stick"].held .cwov-thumb, .cwov-float .cwov-c[data-shape="stick"].lit .cwov-thumb { background:var(--cwov-press); border-color:rgba(255,255,255,.7); }
   /* STRIP: the console switches, bottom centre of the window. */
   .cwov-strip { position:absolute; left:50%; transform:translateX(-50%); bottom:calc(6px + env(safe-area-inset-bottom, 0px));
     display:flex; gap:8px; flex-wrap:nowrap; pointer-events:none; max-width:calc(100% - 12px); }
@@ -330,7 +375,8 @@
       const mine = S.filter(s => s.group === g.id);
       if (!mine.length) return g;
       const keep = g.controls.filter(c => c.fallbackFor !== 'stick');
-      const sticks = mine.map(s => { const r = +s.r || 0.5; return { id: s.id || 'stick', label: s.label || 'Stick', shape: 'stick', x: +s.x || 0.5, y: +s.y || 0.5, w: 2 * r, h: 2 * r, sq: true, stick: s }; });
+      const fb = g.controls.find(c => c.fallbackFor === 'stick');   // its directions light the stick for keys and a pad (28 Nov 2026)
+      const sticks = mine.map(s => { const r = +s.r || 0.5; return { id: s.id || 'stick', label: s.label || 'Stick', shape: 'stick', x: +s.x || 0.5, y: +s.y || 0.5, w: 2 * r, h: 2 * r, sq: true, stick: s, dirs: Object.assign({}, DIRS, (fb && fb.dirs) || {}) }; });
       return Object.assign({}, g, { controls: sticks.concat(keep) });
     });
     return Object.assign({}, def, { float: Object.assign({}, def.float, { groups }) });
@@ -367,6 +413,7 @@
          finger crossing the dead centre or leaving the pad's square pressed nothing, its entry
          was dropped, and _move then ignored it for good). */
       this.active = new Set();
+      this.fingers = new Set();       // pointerIds of fingers and pens: only their presses pulse (haptic feedback, 27 Nov 2026)
       this.dpadOf = new Map();        // pointerId -> the d-pad it went down on: it keeps steering it
       this.stickOf = new Map();       // pointerId -> the stick it went down on (22 Nov 2026)
       this.stickPos = new Map();      // stick id -> { x, y, k }: where its finger is now, raw, -1..1
@@ -650,6 +697,12 @@
         // Cartridge Adapter has no TV type switch) is not shown: its call says so.
         if (on && k.def.kind === 'toggle' && k.def.call) { const c = this.calls[k.def.call]; try { if (c && c.has && !c.has(k.def.arg)) on = false; } catch (_) {} }
         if (on && k.def.inFloat && floatOn) on = false;   // the float pad draws this one itself (inFloat)
+        /* NOT TWICE (28 Nov 2026, the standing rule: a console button shown in the game area is not repeated, except
+           Reset): a strip button whose input a button on the picture already presses is left out while that picture
+           button shows (the Game Gear's Start, the Lynx's Pause and Options). When the picture's buttons stand down
+           (Full, the float pad, a view that cuts a button off), the strip's comes back. */
+        if (on && k.def.id !== 'reset' && k.def.input && this.artEl && !this.artEl.hidden
+          && this.ctls.some(a => a.layer === 'art' && !a.el.hidden && a.def.input === k.def.input)) on = false;
         k.el.style.display = on ? '' : 'none'; if (on) shown++;
       }
       this.stripEl.hidden = m === 'off' || !shown;
@@ -729,9 +782,10 @@
       if (!k) return;
       e.preventDefault(); e.stopPropagation();
       try { k.el.setPointerCapture(e.pointerId); } catch (_) {}
-      if (k.def.kind === 'toggle') { this._tapToggle = { id: e.pointerId, k }; k.el.classList.add('lit'); return; }
+      if (CwHaptic.touchy(e)) this.fingers.add(e.pointerId); else this.fingers.delete(e.pointerId);   // haptic feedback: a finger's presses pulse (_apply1)
+      if (k.def.kind === 'toggle') { CwHaptic.press(e); this._tapToggle = { id: e.pointerId, k }; k.el.classList.add('lit'); return; }
       this.active.add(e.pointerId);
-      if (k.def.shape === 'stick') { this.stickOf.set(e.pointerId, k); this._stickAt(k, e.clientX, e.clientY); this._apply1(e.pointerId, new Set()); return; }
+      if (k.def.shape === 'stick') { CwHaptic.press(e); this.stickOf.set(e.pointerId, k); this._stickAt(k, e.clientX, e.clientY); this._apply1(e.pointerId, new Set()); return; }
       if (k.def.shape === 'dpad') this.dpadOf.set(e.pointerId, k);
       this._apply1(e.pointerId, this._inputsAt(e.pointerId, e.clientX, e.clientY));
     }
@@ -746,11 +800,20 @@
       this.stickPos.set(k.def.id, { x: nx, y: ny, k });
       this._paintStick(k, nx, ny);
     }
-    _stickFree(k) { this.stickPos.delete(k.def.id); this._paintStick(k, 0, 0); }
+    _stickFree(k) { this.stickPos.delete(k.def.id); this._paintStick(k, 0, 0); k.el.classList.remove('held'); }
     _paintStick(k, nx, ny) {
       const th = k.el.querySelector('.cwov-thumb'); if (!th) return;
       th.style.transform = `translate(-50%,-50%) translate(${(nx * 50).toFixed(2)}cqw, ${(ny * 50).toFixed(2)}cqh)`;
-      k.el.classList.toggle('lit', nx !== 0 || ny !== 0 || this.stickPos.has(k.def.id));
+      this._lit(k.el, nx !== 0 || ny !== 0 || this.stickPos.has(k.def.id));
+    }
+    /* A QUICK TAP IS ALWAYS SEEN (28 Nov 2026): a light goes off no sooner than LIT_MIN ms after it came on, so a
+       press and its release in the same busy frame on a phone still show. Only the paint waits; the input is let go at once. */
+    _lit(el, on) {
+      if (on) { clearTimeout(el._cwOff); el._cwOff = 0; if (!el.classList.contains('lit')) { el.classList.add('lit'); el._cwLitAt = performance.now(); } return; }
+      if (!el.classList.contains('lit') || el._cwOff) return;
+      const wait = LIT_MIN - (performance.now() - (el._cwLitAt || 0));
+      if (wait <= 0) { el.classList.remove('lit'); return; }
+      el._cwOff = setTimeout(() => { el._cwOff = 0; el.classList.remove('lit'); }, wait);
     }
     /** The first stick held now as [x, y] (-1..1, raw), or null when no finger is on a stick. */
     stickAxes() {
@@ -777,13 +840,15 @@
         this._tapToggle = null; t.k.el.classList.remove('lit');
         if (e.type === 'pointerup') this.toggle(t.k.def.id);
       }
-      this.active.delete(e.pointerId); this.dpadOf.delete(e.pointerId);
+      this.active.delete(e.pointerId); this.dpadOf.delete(e.pointerId); this.fingers.delete(e.pointerId);
       const sk = this.stickOf.get(e.pointerId);
       if (sk) { this.stickOf.delete(e.pointerId); if (![...this.stickOf.values()].includes(sk)) this._stickFree(sk); }
       if (this.byPointer.has(e.pointerId)) this._apply1(e.pointerId, new Set());
     }
     _apply1(id, inputs) {
       const prev = this.byPointer.get(id);
+      // Haptic feedback: a finger's press-down, or its slide onto a new button or a new d-pad direction (never a release).
+      if (inputs.size && this.fingers.has(id) && (!prev || prev.size !== inputs.size || [...inputs].some(i => !prev.has(i)))) CwHaptic.press({ pointerType: 'touch' });
       if (prev) for (const i of prev) if (!inputs.has(i)) this._rel(i);
       for (const i of inputs) if (!prev || !prev.has(i)) this._acq(i);
       if (inputs.size) this.byPointer.set(id, inputs); else this.byPointer.delete(id);
@@ -792,7 +857,7 @@
     _acq(i) { const n = (this.count.get(i) || 0) + 1; this.count.set(i, n); if (n === 1) this._send(i, true); }
     _rel(i) { const n = (this.count.get(i) || 0) - 1; if (n > 0) { this.count.set(i, n); return; } this.count.delete(i); this._send(i, false); }
     release() {
-      this.byPointer.clear(); this.active.clear(); this.dpadOf.clear();
+      this.byPointer.clear(); this.active.clear(); this.dpadOf.clear(); this.fingers.clear();
       for (const s of Array.from(this.stickPos.values())) this._stickFree(s.k);
       this.stickOf.clear();
       for (const i of Array.from(this.count.keys())) { this.count.delete(i); this._send(i, false); }
@@ -846,7 +911,8 @@
        remaps, a pad, touch), by the functions' default key codes; the art buttons and the strip
        light from it always. THE FLOAT PAD LIGHTS FOR A CONTROLLER TOO (7 Nov 2026: "When pressing the
        controller buttons, the same overlay buttons should light up"): padFn is the same thing for the
-       controller's presses alone; the keyboard's light the float pad only with "Show inputs" as before.
+       controller's presses alone; the keyboard's light the float pad only with "Show inputs" as before (the setting
+       "Light buttons pressed on the keyboard"), now read from the same source as the art, so with the viewer's remaps (28 Nov 2026).
        The host calls refreshLit() each frame; it repaints only when the set changed. */
     setLitSource(fn, padFn) { this.litSource = typeof fn === 'function' ? fn : null; this.litPad = typeof padFn === 'function' ? padFn : null; this._litKey = ''; this._paint(); }
     refreshLit() {
@@ -858,20 +924,26 @@
     }
     _paint() {
       const L0 = this.lit(), src = this.litSource ? (this._srcLit || new Set()) : null, pad = this._padLit || new Set();
-      const litOf = k => (src && k.layer !== 'float') ? new Set([...L0, ...src]) : (pad.size ? new Set([...L0, ...pad]) : L0);
+      const litOf = k => (src && (k.layer !== 'float' || cfg.showInputs)) ? new Set([...L0, ...src]) : (pad.size ? new Set([...L0, ...pad]) : L0);   // "Show inputs": the keys by the lit source (28 Nov 2026)
       for (const k of this.ctls) {
         const held = Array.from(this.byPointer.values()).some(set => k.def.shape === 'dpad'
           ? ['up', 'down', 'left', 'right'].some(n => set.has(Object.assign({}, DIRS, k.def.dirs || {})[n])) : !!k.def.input && String(k.def.input).split('+').every(i => set.has(i)));
-        if (k.def.shape === 'stick') { k.el.classList.toggle('held', this.stickPos.has(k.def.id)); continue; }   // its thumb is its own paint (_paintStick)
+        if (k.def.shape === 'stick') {   // its thumb is its own paint (_paintStick); not under a finger, it leans and lights for its keys
+          k.el.classList.toggle('held', this.stickPos.has(k.def.id));
+          if (!this.stickPos.has(k.def.id) && k.def.dirs) { const L = litOf(k), d = k.def.dirs, nx = (L.has(d.right) ? 1 : 0) - (L.has(d.left) ? 1 : 0), ny = (L.has(d.down) ? 1 : 0) - (L.has(d.up) ? 1 : 0), m = Math.hypot(nx, ny) || 1; this._paintStick(k, nx / m, ny / m); }
+          continue;
+        }
         k.el.classList.toggle('held', held);
         if (k.def.kind === 'toggle') continue;
         const L = litOf(k);
         if (k.def.shape === 'dpad') {
           const d = Object.assign({}, DIRS, k.def.dirs || {});
+          let any = false;
           for (const [cls, n] of [['u', 'up'], ['d', 'down'], ['l', 'left'], ['r', 'right']]) {
-            const a = k.el.querySelector('.cwov-arm.' + cls); if (a) a.classList.toggle('lit', L.has(d[n]));
+            const a = k.el.querySelector('.cwov-arm.' + cls); if (a) this._lit(a, L.has(d[n])); any = any || L.has(d[n]);
           }
-        } else k.el.classList.toggle('lit', !!k.def.input && String(k.def.input).split('+').every(i => L.has(i)));
+          this._lit(k.el, any);   // the base ring (float) lights while any direction is held
+        } else this._lit(k.el, !!k.def.input && String(k.def.input).split('+').every(i => L.has(i)));
       }
     }
 

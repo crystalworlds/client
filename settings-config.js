@@ -43,8 +43,10 @@
       { id: 'stack', name: 'Grid layout: stack the tiles', find: () => [stackCard()] },
       { id: 'twins', name: 'Show in grid Mario and Zelda', find: () => [twinsCard()] },
       { id: 'anim', name: 'Prefer games with animated demos', find: () => [animCard()] },
+      { id: 'favfirst', name: 'Favourites appear first in search', find: () => (window.Emby && window.Emby.setSearchFavFirst ? [favFirstCard()] : []) },   // 29 Nov 2026
       { id: 'hideempty', name: 'Hide systems with no games', find: () => [hideEmptyCard()] },
-      { id: 'autosave', name: 'Auto save on exit', find: () => (window.ContinueRow && window.ContinueRow.setAutoSaveOnExit ? [autoSaveCard()] : []) },   // 9 Nov 2026
+      { id: 'autosave', name: 'Auto save', find: () => (window.ContinueRow && window.ContinueRow.setAutoSaveOnExit ? [autoSaveCard()] : []) },   // 9 Nov 2026
+      { id: 'haptic', name: 'Haptic feedback', find: () => (window.CwHaptic && window.CwHaptic.available() ? [hapticCard()] : []) },   // 27 Nov 2026: only where the device can vibrate
       { id: 'region', name: 'Preferred region', find: () => (window.Variants && window.Variants.setRegion ? [regionCard()] : []) },   // 9 Nov 2026
       { id: 'hzwarn', name: 'Slow screen warning', find: () => (window.cwRefresh ? [window.cwRefresh.card()] : []) },   // notify.js builds the card (28 Oct)
     ] },
@@ -57,6 +59,10 @@
     { id: 'subs', label: 'Subtitles', items: [
       { id: 'autofetch', name: 'Find subtitles automatically', media: true, find: () => cardOf('gsub-autofetch') },
       { id: 'fixbroken', name: 'Replace broken subtitles automatically', media: true, find: () => cardOf('gsub-fixbroken') },
+    ] },
+    /* Kiosk mode (27 Nov 2026): kiosk.js builds and keeps the card; switching it on asks for the unlock PIN. */
+    { id: 'kiosk', label: 'Kiosk', items: [
+      { id: 'kiosk', name: 'Kiosk mode', find: () => (window.CwKiosk && window.CwKiosk.card ? [window.CwKiosk.card()] : []) },
     ] },
   ];
 
@@ -99,6 +105,23 @@
     return c;
   }
 
+  /* FAVOURITES APPEAR FIRST IN SEARCH (29 Nov 2026), built and kept like hideEmptyCard. On by default;
+     emby.js setSearchFavFirst stores it (localStorage gnw.searchFavFirst, on unless '0') and draws an open search again. */
+  let favFirstEl = null;
+  function favFirstCard() {
+    const on = !!(window.Emby && window.Emby.searchFavFirst && window.Emby.searchFavFirst());
+    if (favFirstEl) { const i = favFirstEl.querySelector('input'); if (i && i.checked !== on && document.activeElement !== i) i.checked = on; return favFirstEl; }
+    const c = document.createElement('div');
+    c.className = 'aw-card cfg-own';
+    c.innerHTML = '<div class="aw-head"><span class="aw-name">Favourites appear first in search</span>' +
+      '<label class="aw-switch"><input type="checkbox" id="cfg-search-fav-first"' + (on ? ' checked' : '') + ' aria-label="Favourites appear first in search"><span class="aw-slider"></span></label></div>' +
+      '<p class="cfg-note">When you search, the games you marked with a heart come first, and so do your favourite films and series. ' +
+      'Everything else follows in the usual order. The wall itself is not changed. Saved only in this browser.</p>';
+    c.querySelector('input').addEventListener('change', e => { try { if (window.Emby && window.Emby.setSearchFavFirst) window.Emby.setSearchFavFirst(e.target.checked); } catch (_) {} });
+    favFirstEl = c;
+    return c;
+  }
+
   /* MEDIA ENHANCED COVERS (22 Nov 2026), built and kept like hideEmptyCard, with the film and series
      switches. Off by default; emby.js setMediaBadges stores it (localStorage gnw.mediaBadges) and puts
      the marks on the tiles already drawn, or takes them off. */
@@ -138,7 +161,8 @@
     return c;
   }
 
-  /* AUTO SAVE ON EXIT (9 Nov 2026), built and kept like hideEmptyCard, beside the other game
+  /* AUTO SAVE (9 Nov 2026; named "Auto save on exit" until 29 Nov 2026, when saving while playing joined it: one switch
+     for both), built and kept like hideEmptyCard, beside the other game
      settings. On by default (what the site has always done); continuerow.js stores it (localStorage
      gnw.autoSaveOnExit) and reads it when a game is left. */
   let autoEl = null;
@@ -147,13 +171,32 @@
     if (autoEl) { const i = autoEl.querySelector('input'); if (i && i.checked !== on && document.activeElement !== i) i.checked = on; return autoEl; }
     const c = document.createElement('div');
     c.className = 'aw-card cfg-own';
-    c.innerHTML = '<div class="aw-head"><span class="aw-name">Auto save on exit</span>' +
-      '<label class="aw-switch"><input type="checkbox" id="cfg-autosave-exit"' + (on ? ' checked' : '') + ' aria-label="Auto save on exit"><span class="aw-slider"></span></label></div>' +
-      '<p class="cfg-note">When you leave a game you have played, the game is saved where you were, so its Continue card ' +
-      'starts from there next time. Off: leaving a game saves nothing, and a Continue card keeps the save it already had. ' +
+    c.innerHTML = '<div class="aw-head"><span class="aw-name">Auto save</span>' +
+      '<label class="aw-switch"><input type="checkbox" id="cfg-autosave-exit"' + (on ? ' checked' : '') + ' aria-label="Auto save"><span class="aw-slider"></span></label></div>' +
+      '<p class="cfg-note">Saves your place while you play, every minute and a half and whenever you switch away, and again when ' +
+      'you leave the game, so its Continue card starts from there next time. Off: nothing is saved for you, and a Continue card keeps ' +
+      'the save it already had. ' +
       'Saves you make yourself, and the game’s own save on its cartridge, are not changed. Saved only in this browser.</p>';
     c.querySelector('input').addEventListener('change', e => { try { if (window.ContinueRow && window.ContinueRow.setAutoSaveOnExit) window.ContinueRow.setAutoSaveOnExit(e.target.checked); } catch (_) {} });
     autoEl = c;
+    return c;
+  }
+
+  /* Haptic feedback (27 Nov 2026), built and kept like autoSaveCard. play/shared/overlay.js (CwHaptic) stores it
+     (localStorage gnw.haptic, on unless '0') and gives the pulse; the row is hidden where the device cannot vibrate
+     (a desk, an iPhone or iPad: Safari has no vibrate), as other rows that cannot apply are. */
+  let hapticEl = null;
+  function hapticCard() {
+    const on = window.CwHaptic.on();
+    if (hapticEl) { const i = hapticEl.querySelector('input'); if (i && i.checked !== on && document.activeElement !== i) i.checked = on; return hapticEl; }
+    const c = document.createElement('div');
+    c.className = 'aw-card cfg-own';
+    c.innerHTML = '<div class="aw-head"><span class="aw-name">Haptic feedback</span>' +
+      '<label class="aw-switch"><input type="checkbox" id="cfg-haptic"' + (on ? ' checked' : '') + ' aria-label="Haptic feedback"><span class="aw-slider"></span></label></div>' +
+      '<p class="cfg-note">A short buzz each time your finger presses a button on the screen in a game, so you feel every press land. ' +
+      'If your phone has vibration or touch feedback turned off, it stays quiet. Saved only in this browser.</p>';
+    c.querySelector('input').addEventListener('change', e => { try { window.CwHaptic.set(e.target.checked); if (e.target.checked) navigator.vibrate(12); } catch (_) {} });
+    hapticEl = c;
     return c;
   }
 
@@ -400,7 +443,7 @@
       root.id = 'wg-root'; root.className = 'cfg-root';
       root.innerHTML = '<p class="cfg-intro">Live tiles woven through the tiles on the content page: a clock, the weather, trailers, film facts and more. Open one to switch it on or off and set how often it appears. Saved only in this browser.</p>' +
         /* Widgets belong to their content (9 Nov 2026, emby.js WIDGET_CONTENT): said here in plain words. */
-        '<p class="cfg-intro" id="wg-groups">Each widget goes with what it shows. Trailer playback, Film facts, Collection stats and Cast come from your films and shows, so they show only while Movies is on. Play Time and Achievements show only while games are shown, and Achievements only while RetroAchievements is connected. Clock, Weather, Movie quotes and Image show whenever widgets are on.</p>' +
+        '<p class="cfg-intro" id="wg-groups">Each widget goes with what it shows. Trailer playback, Film facts, Collection stats and Cast come from your films and shows, so they show only while Movies is on. Play Time and Achievements show only while games are shown, and Achievements only while RetroAchievements is connected. Clock, Weather, Movie quotes and Image show whenever widgets are on. Quiz asks about your films and shows while Movies is on, and about your games while games are shown.</p>' +
         '<div class="cfg-group" id="wg-list"></div>';
       wire(root);
     }
@@ -481,7 +524,11 @@
     const o = ov();
     if (!o || !page('config')) return false;
     gather();
-    new MutationObserver(schedule).observe(o, { childList: true, subtree: true, attributes: true, attributeFilter: ['aria-checked', 'class'] });
+    /* A change that leaves the attribute as it was (a class removed that was not there, the same aria-checked
+       written again) is not a change (28 Nov 2026): such writes from this page's own redraw and its
+       neighbours' woke it again, about 25 times a second while nothing changed. */
+    new MutationObserver(recs => { for (const r of recs) if (r.type !== 'attributes' || r.oldValue !== r.target.getAttribute(r.attributeName)) { schedule(); return; } })
+      .observe(o, { childList: true, subtree: true, attributes: true, attributeOldValue: true, attributeFilter: ['aria-checked', 'class'] });
     return true;
   }
 

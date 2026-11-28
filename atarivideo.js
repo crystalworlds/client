@@ -50,7 +50,10 @@
     n64: 'https://pub-3078885e3dac47c28fd5f21066a420c6.r2.dev/',     // n64-clips
     /* The Super Nintendo wall (23 Nov 2026): the same tiles (ids snes-x<sha12>), captured from power-on on the play
        window's core; a tile whose clip is not uploaded answers 404 and keeps its still. */
-    snes: 'https://pub-e5ab64db1e6a46f39ce512bfeb902fe1.r2.dev/'     // snes-clips
+    snes: 'https://pub-e5ab64db1e6a46f39ce512bfeb902fe1.r2.dev/',    // snes-clips
+    /* The 64DD (26 Nov 2026: its own system on disk and in R2, as the Disk System): a disk tile keeps its n64-x id and
+       the N64 wall's rules, but its clip is in the 64DD's own bucket (wallOf below). */
+    n64dd: 'https://pub-991624ad4be0446a8aef3a3e05774841.r2.dev/'    // 64dd-clips
   };
   /* ONE CLIP FOR EVERY NINTENDO 64 TILE (22 Nov 2026). Only one N64 recording exists so far: Donkey Kong 64
      (USA), tile n64-xb6347d9f1f75, from power-on on the play window's core (n64-clips/n64-xb6347d9f1f75.webm).
@@ -62,7 +65,7 @@
      screen) reuses each clip's address, and the buckets send no caching rule, so a browser may
      keep the old file for hours. A version on that wall's addresses makes it fetch the new one.
      One value per wall, never per clip: still no list. Change it after a wall's re-upload. */
-  var VER = { sg1000: '?v=s8clips2b', sms: '?v=s8clips2c', gg: '?v=s8clips2b', n64: '?v=n64clips2', snes: '?v=snesclips1' };
+  var VER = { sg1000: '?v=s8clips2b', sms: '?v=s8clips2c', gg: '?v=s8clips2b', n64: '?v=n64clips2', snes: '?v=snesclips1', n64dd: '?v=64ddclips1' };
   var SYS = { a2600: 'atari2600', a5200: 'atari5200', a7800: 'atari7800', alynx: 'atarilynx',
               sg1000: 'sg1000', sms: 'mastersystem', gg: 'gamegear', n64: 'n64', snes: 'snes' };
   var ID_RE = /^(a2600|a5200|a7800|alynx|sg1000|sms|gg|n64|snes)-x([0-9a-f]{12})$/;
@@ -71,6 +74,17 @@
   var FULL_SECS = 119;
   var EPOCH = Date.now();
   var MAX_VID = 20;
+  /* WHOLE-FILE CLIPS (26 Nov 2026). The r2.dev addresses answer over HTTP/1.1, so Chrome opens at most
+     six connections to a bucket. A playing <video> keeps its connection open until it has read its whole file,
+     and an N64 clip (about 8 MB, nine in ten over 5 MB) is far larger than what Chrome reads ahead, so the first
+     six tiles kept all six connections for a minute and the rest of the wall sat on the switched-off television
+     (measured: 8 of 17 tiles playing; after scrolling two screens, 0 of 18). The SNES wall (about 5.5 MB a clip)
+     filled its first screen but, scrolled, showed 3 of 18. On these two walls each clip is fetched whole
+     (nearest tile first, a few at a time), which frees its connection at once, and the tile plays it from memory. The clip itself is unchanged. A bucket without the open CORS
+     rule, or any other failure, falls back to playing the address as before. */
+  var WHOLE = { n64: 1, snes: 1 };
+  var WHOLE_PAR = 6;
+  var _wq = [], _wact = 0;
   var ENABLED = true;
   var MISSING = Object.create(null);
   var _probes = 0, _hits = 0;
@@ -98,12 +112,18 @@
     if (r === undefined) return undefined;
     return r ? m[1] + '-x' + String(r).slice(0, 12) : id;
   }
+  /* The bucket a tile's clip is in: its id's prefix, except a 64DD disk (index.html _n64IsDiskId: the game server's
+     .ndd listing), whose clip is in 64dd-clips (26 Nov 2026). */
+  function wallOf(m, id) {
+    if (m[1] === 'n64') { try { if (typeof window._n64IsDiskId === 'function' && window._n64IsDiskId(id)) return 'n64dd'; } catch (e) {} }
+    return m[1];
+  }
   function urlFor(id) {
     var m = ID_RE.exec(id || '');
-    var base = m && BASES[m[1]];
+    var w = m && wallOf(m, id), base = w && BASES[w];
     if (!base) return null;
     var c = clipId(id);
-    return (c && !MISSING[c]) ? base + c + '.webm' + (VER[m[1]] || '') : null;
+    return (c && !MISSING[c]) ? base + c + '.webm' + (VER[w] || '') : null;
   }
 
   /* Asked by index.html's live sweep BEFORE it builds an iframe. */
@@ -232,10 +252,50 @@
       remount();
     });
     _probes++;
-    v.src = src;
+    var whole = WHOLE[ID_RE.exec(id)[1]] && typeof fetch === 'function' && window.URL && URL.createObjectURL;
+    if (!whole) v.src = src;
     wrap.appendChild(v);
     if (typeof window._tileClipCover === 'function') { try { window._tileClipCover(wrap); } catch (e) {} }
-    play(v);
+    if (whole) { v._avQ = { wrap: wrap, src: src, clip: clip }; _wq.push(v); wholePump(); }
+    else play(v);
+  }
+
+  /* WHOLE-FILE CLIPS (see WHOLE above): up to WHOLE_PAR downloads at once, the nearest waiting tile next. */
+  function wholePump() {
+    while (_wact < WHOLE_PAR) {
+      var keep = [];
+      for (var i = 0; i < _wq.length; i++) if (_wq[i]._avQ && _wq[i].isConnected) keep.push(_wq[i]);
+      _wq = keep;
+      if (!_wq.length) return;
+      var bi = 0, bd = Infinity;
+      for (var j = 0; j < _wq.length; j++) { var d = _dist(_wq[j]._avQ.wrap); if (d < bd) { bd = d; bi = j; } }
+      wholeGet(_wq.splice(bi, 1)[0]);
+    }
+  }
+  function wholeGet(v) {
+    var q = v._avQ; v._avQ = null; _wact++;
+    var ac = typeof AbortController === 'function' ? new AbortController() : null;
+    v._avAbort = ac;
+    var settled = false;
+    var done = function () { if (settled) return; settled = true; _wact--; if (v._avAbort === ac) v._avAbort = null; wholePump(); };
+    var mine = function () { return !(ac && ac.signal.aborted) && v.isConnected && v.parentElement === q.wrap; };
+    fetch(q.src, { mode: 'cors', credentials: 'omit', signal: ac ? ac.signal : undefined }).then(function (r) {
+      if (r.status === 404) { var e404 = new Error('404'); e404.missing = true; throw e404; }
+      if (!r.ok) throw new Error('HTTP ' + r.status);
+      return r.blob();
+    }).then(function (b) {
+      done();
+      if (!mine()) return;
+      v._avBlob = URL.createObjectURL(b);
+      v.src = v._avBlob;
+      play(v);
+    }, function (err) {
+      done();
+      if (!mine()) return;
+      if (err && err.missing) { MISSING[q.clip] = true; try { release(q.wrap); } catch (e) {} remount(); return; }
+      v.src = q.src;   // no CORS rule on the bucket, or the download failed: stream the address as before
+      play(v);
+    });
   }
 
   /* As nesvideo.js: the first presented frame (requestVideoFrameCallback), else loadeddata; 1.5 s
@@ -254,7 +314,10 @@
     Array.prototype.forEach.call(vs, function (v) {
       if (v._avHold) { clearTimeout(v._avHold); v._avHold = 0; }
       try { v.pause(); } catch (e) {}
+      v._avQ = null;
+      if (v._avAbort) { try { v._avAbort.abort(); } catch (e) {} v._avAbort = null; }
       try { v.removeAttribute('src'); v.load(); } catch (e) {}
+      if (v._avBlob) { try { URL.revokeObjectURL(v._avBlob); } catch (e) {} v._avBlob = null; }
       try { v.remove(); } catch (e) {}
     });
     wrap.classList.remove('has-vid');
@@ -352,7 +415,8 @@
     var vids = document.querySelectorAll('video.atari-vid'), playing = 0, unmuted = 0;
     Array.prototype.forEach.call(vids, function (v) { if (!v.paused) playing++; if (!v.muted) unmuted++; });
     return { enabled: ENABLED, bases: BASES, probes: _probes, hits: _hits, missing: Object.keys(MISSING).length,
-             attached: vids.length, playing: playing, unmuted: unmuted, cap: MAX_VID, nearPx: NEAR_PX };
+             attached: vids.length, playing: playing, unmuted: unmuted, cap: MAX_VID, nearPx: NEAR_PX,
+             wholeWaiting: _wq.length, wholeActive: _wact };
   }
 
   /* Opacity only; geometry is atari-screen.css's. This selector outranks
